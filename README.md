@@ -203,6 +203,12 @@ output layer (averages and six main directions of its hidden state). They contai
 - 300 tokens per second is reached on some answers, not on average. Reading the weights once takes about 15 ms per step, so
   more needs a drafter that guesses better.
 
+## OpenCode configuration
+
+The root `opencode.jsonc` pins the [cadre](https://github.com/lengors-labs/cadre) OpenCode plugin by release tag
+(`github:lengors-labs/cadre#v1.1.0`). When a new cadre version is adopted, bump the tag in a dedicated pull request
+(one PR per cadre version). The machine-local `.opencode/opencode.jsonc` override is ignored and never committed.
+
 ## License
 
 MIT, like llama.cpp (`LICENSE`, `LICENSE.llama.cpp`). The model is not included: it is downloaded from
