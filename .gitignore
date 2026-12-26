@@ -3,3 +3,7 @@
 /models/
 /build.log
 __pycache__/
+
+# .opencode/opencode.jsonc holds the user's personal OpenCode overrides for
+# this repository and is never committed.
+.opencode/opencode.jsonc
