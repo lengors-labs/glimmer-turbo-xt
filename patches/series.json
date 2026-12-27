@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "patches": [
+    {
+      "path": "patches/glimmer-turbo/glimmer-turbo.patch",
+      "origin": {
+        "repository": "https://github.com/NevermindNilas/glimmer-turbo",
+        "commit": "d5837e4df34aa265ec292a3c0cb5f7c82d5e4c98"
+      },
+      "sha256": "44e515ba5d12dcc0ed7a096b39c8ca808718eb39109d488a5ef75f062e02424e",
+      "purpose": "Core glimmer-turbo patch: Q4_U runtime type and CUDA kernels, DFlash-2 draft-tree speculative decoding, fused attention/norm/top-k kernels, and Muse Glimmer model/parser/mtmd changes.",
+      "may_conflict_with": [
+        "common/CMakeLists.txt",
+        "common/chat.cpp",
+        "common/common.cpp",
+        "common/common.h",
+        "common/parsers/muse-spark.cpp",
+        "common/parsers/muse.cpp",
+        "common/parsers/parsers.h",
+        "common/parsers/sources.cmake",
+        "common/sampling.cpp",
+        "common/sampling.h",
+        "common/spec-tree-model.inc",
+        "common/spec-tree.cpp",
+        "common/spec-tree.h",
+        "common/speculative.cpp",
+        "common/speculative.h",
+        "ggml/include/ggml-lprof.h",
+        "ggml/include/ggml-rpc.h",
+        "ggml/include/ggml.h",
+        "ggml/src/CMakeLists.txt",
+        "ggml/src/ggml-backend.cpp",
+        "ggml/src/ggml-cpu/ggml-cpu.c",
+        "ggml/src/ggml-cpu/ops.cpp",
+        "ggml/src/ggml-cpu/ops.h",
+        "ggml/src/ggml-cuda/bf16.cu",
+        "ggml/src/ggml-cuda/bf16.cuh",
+        "ggml/src/ggml-cuda/common-context.cuh",
+        "ggml/src/ggml-cuda/dflash2-attn.cu",
+        "ggml/src/ggml-cuda/dflash2-fuse.cu",
+        "ggml/src/ggml-cuda/dflash2.cu",
+        "ggml/src/ggml-cuda/dflash2.cuh",
+        "ggml/src/ggml-cuda/fattn.cu",
+        "ggml/src/ggml-cuda/fusion.cu",
+        "ggml/src/ggml-cuda/ggml-cuda.cu",
+        "ggml/src/ggml-cuda/mm.cu",
+        "ggml/src/ggml-cuda/smallops-fattn.cuh",
+        "ggml/src/ggml-cuda/smallops-kernels.cuh",
+        "ggml/src/ggml-cuda/smallops-topk.cu",
+        "ggml/src/ggml-cuda/smallops.cu",
+        "ggml/src/ggml-cuda/smallops.cuh",
+        "ggml/src/ggml-cuda/u4-kernels.cuh",
+        "ggml/src/ggml-cuda/u4.cu",
+        "ggml/src/ggml-cuda/u4.cuh",
+        "ggml/src/ggml-lprof.cpp",
+        "ggml/src/ggml.c",
+        "models/templates/muse-glimmer-1.5.jinja",
+        "scripts/gen-unicode-data.py",
+        "src/llama-batch.cpp",
+        "src/llama-batch.h",
+        "src/llama-context.cpp",
+        "src/llama-context.h",
+        "src/llama-ext.h",
+        "src/llama-graph.cpp",
+        "src/llama-graph.h",
+        "src/llama-kv-cache-dsv4.cpp",
+        "src/llama-kv-cache-iswa.cpp",
+        "src/llama-kv-cache-iswa.h",
+        "src/llama-kv-cache.cpp",
+        "src/llama-kv-cache.h",
+        "src/llama-kv-cells.h",
+        "src/llama-memory.h",
+        "src/llama-model-loader.cpp",
+        "src/llama-model-loader.h",
+        "src/llama-q4u.h",
+        "src/llama-sampler.cpp",
+        "src/llama-vocab-regex.cpp",
+        "src/llama-vocab-regex.h",
+        "src/llama-vocab.cpp",
+        "src/models/dflash.cpp",
+        "src/models/dflash2-shortlist.inc",
+        "src/models/dflash2.cpp",
+        "src/models/models.h",
+        "src/models/muse-glimmer.cpp",
+        "src/unicode-data.cpp",
+        "src/unicode.cpp",
+        "src/unicode.h",
+        "tests/CMakeLists.txt",
+        "tests/pre-tokenizer/known-mismatches.txt",
+        "tests/test-chat.cpp",
+        "tests/test-mtmd-impl.cpp",
+        "tests/test-smallops.cpp",
+        "tests/test-tree-real.cpp",
+        "tests/test-tree-sampling.cpp",
+        "tests/test-tree.cpp",
+        "tools/mtmd/models/models.h",
+        "tools/mtmd/models/muse-glimmer.cpp",
+        "tools/mtmd/mtmd-helper.cpp",
+        "tools/mtmd/mtmd.cpp",
+        "tools/mtmd/mtmd.h",
+        "tools/server/server-context.cpp"
+      ]
+    },
+    {
+      "path": "patches/glimmer-turbo/glimmer-w8-attn.patch",
+      "origin": {
+        "repository": "https://github.com/NevermindNilas/glimmer-turbo",
+        "commit": "d5837e4df34aa265ec292a3c0cb5f7c82d5e4c98"
+      },
+      "sha256": "94a7385f20fa910a542d202cd8a66faa1a749a60e6b6011c59d8a91bc173bbaf",
+      "purpose": "Optional W=8 smallops attention for long contexts (GLIMMER_ATTN_W8=1, off by default).",
+      "may_conflict_with": [
+        "ggml/src/ggml-cuda/smallops.cu"
+      ]
+    },
+    {
+      "path": "patches/glimmer-turbo/glimmer-mask-free-attn.patch",
+      "origin": {
+        "repository": "https://github.com/NevermindNilas/glimmer-turbo",
+        "commit": "d5837e4df34aa265ec292a3c0cb5f7c82d5e4c98"
+      },
+      "sha256": "77a196d353d9cec69b3dc214eacd040d7d56b65f83437f13d86e4478efd92ec6",
+      "purpose": "Compare token positions on the GPU instead of storing a dense attention mask (GLIMMER_MASK_FREE, default on).",
+      "may_conflict_with": [
+        "ggml/include/ggml.h",
+        "ggml/src/ggml-cpu/ops.cpp",
+        "ggml/src/ggml-cuda/fattn.cu",
+        "ggml/src/ggml-cuda/smallops-fattn.cuh",
+        "ggml/src/ggml-cuda/smallops.cu",
+        "ggml/src/ggml.c",
+        "src/llama-graph.cpp",
+        "src/llama-graph.h",
+        "src/llama-kv-cache.cpp",
+        "src/llama-kv-cache.h"
+      ]
+    },
+    {
+      "path": "patches/glimmer-turbo/glimmer-chat-cache.patch",
+      "origin": {
+        "repository": "https://github.com/NevermindNilas/glimmer-turbo",
+        "commit": "d5837e4df34aa265ec292a3c0cb5f7c82d5e4c98"
+      },
+      "sha256": "6a8cbc4b9a7277228d928d53e1d5c7e0329c25afb8fe321efdb5ba34c2256730",
+      "purpose": "Prompt-cache policy for chats sharing a long system prompt (GLIMMER_CHAT_CACHE, default on).",
+      "may_conflict_with": [
+        "tools/server/server-context.cpp",
+        "tools/server/server-slot-sched.cpp",
+        "tools/server/server-slot-sched.h"
+      ]
+    }
+  ]
+}

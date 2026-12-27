@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "llama_cpp": {
+    "repository": "https://github.com/ggml-org/llama.cpp",
+    "commit": "e922afc6eaafefa3aafe1ef5a806643171b46841"
+  },
+  "glimmer_turbo": {
+    "repository": "https://github.com/NevermindNilas/glimmer-turbo",
+    "commit": "d5837e4df34aa265ec292a3c0cb5f7c82d5e4c98"
+  },
+  "models": {
+    "muse-glimmer-1.5-int4": {
+      "repository": "meta-models/Muse-Glimmer-1.5-30B-GGUF",
+      "revision": "916bf4e6737f6e99751310a7d4c569f21da516aa",
+      "files": {
+        "target": {
+          "filename": "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
+          "sha256": "ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91"
+        },
+        "draft": {
+          "filename": "dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
+          "sha256": "f60ab6dee1087d830cea161e8b9aa0190fe4e1dd857a78caa892aa2664f461d2"
+        }
+      }
+    }
+  },
+  "lmstudio": {
+    "version": "0.4.32",
+    "template": "llama.cpp-win-x86_64-nvidia-cuda13-avx2"
+  }
+}
