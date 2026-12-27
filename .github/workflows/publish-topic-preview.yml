@@ -45,6 +45,10 @@ jobs:
         uses: cycjimmy/semantic-release-action@v4
         id: semantic-release
         with:
+          # Pin semantic-release 25.0.9: @semantic-release/github 12.x filters
+          # out cross-repository associated PRs; 24.x resolves 11.0.6, which
+          # 404s on fork histories (see #7).
+          semantic_version: 25.0.9
           # semantic-release bundles none of these, so they are installed here.
           extra_plugins: |
             semantic-release-gitmoji
