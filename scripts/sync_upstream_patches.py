@@ -311,8 +311,10 @@ def _fetch_upstream_patch(url: str) -> bytes:
         SyncError: If the patch cannot be fetched.
     """
     logger.debug("fetching %s", url)
+    # S310: the URL is always an HTTPS raw.githubusercontent.com address built
+    # from validated repository coordinates in _upstream_patch_url.
     try:
-        with urllib.request.urlopen(url, timeout=_FETCH_TIMEOUT_SECONDS) as response:
+        with urllib.request.urlopen(url, timeout=_FETCH_TIMEOUT_SECONDS) as response:  # noqa: S310
             data = response.read()
     except (urllib.error.URLError, TimeoutError) as err:
         raise SyncError(f"failed to fetch {url}: {err}") from err

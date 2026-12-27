@@ -1,0 +1,145 @@
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"
+
+[project]
+name = "glimmer-turbo-xt"
+# Placeholder: the release pipeline (gitmoji + semantic-release) updates this.
+version = "0.0.0"
+description = "Extended cross-platform fork of glimmer-turbo for Muse Glimmer 1.5 30B on RTX 4090 and RTX 3090 on Windows and Linux, with a unified patch stack, prebuilt releases and an LM Studio profile."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "LICENSE.llama.cpp"]
+authors = [{ name = "lengors", email = "24527258+lengors@users.noreply.github.com" }]
+requires-python = ">=3.13"
+classifiers = [
+    "Programming Language :: Python :: 3 :: Only",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/lengors-labs/glimmer-turbo-xt"
+Repository = "https://github.com/lengors-labs/glimmer-turbo-xt"
+Releases = "https://github.com/lengors-labs/glimmer-turbo-xt/releases"
+
+[project.scripts]
+glimmer-turbo-xt = "glimmer_turbo_xt.cli:main"
+
+# PEP 735 dependency groups: dev-only tooling, installed by default by `uv sync`.
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.8",
+    "ty>=1.5.0",
+]
+
+# ---------------------------------------------------------------------------
+# Ruff: linter + formatter ("style checker")
+# ---------------------------------------------------------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "A",    # flake8-builtins: don't shadow builtins
+    "ANN",  # flake8-annotations: require type annotations
+    "B",    # flake8-bugbear: common bug patterns
+    "C4",   # flake8-comprehensions
+    "D",    # pydocstyle: docstring conventions (Google style below)
+    "DTZ",  # flake8-datetimez: timezone-aware datetimes only
+    "E",    # pycodestyle errors
+    "F",    # pyflakes
+    "G",    # flake8-logging-format: lazy %-formatting in log calls
+    "I",    # isort: import ordering
+    "LOG",  # flake8-logging: correct use of the logging module
+    "N",    # pep8-naming
+    "PERF", # perflint: performance anti-patterns
+    "PT",   # flake8-pytest-style: consistent pytest idioms
+    "PTH",  # flake8-use-pathlib: pathlib instead of os.path
+    "RET",  # flake8-return: unnecessary else/assignment around returns
+    "RUF",  # ruff-specific rules
+    "S",    # flake8-bandit: common security issues
+    "SIM",  # flake8-simplify
+    "T20",  # flake8-print: print() only where explicitly allowed
+    "TRY",  # tryceratops: exception handling anti-patterns
+    "UP",   # pyupgrade: modern Python syntax
+    "W",    # pycodestyle warnings
+]
+ignore = [
+    "ANN401", # ANN401: Any is allowed at explicit, validated boundaries
+    "TRY003", # TRY003: messages live at call sites of our exception classes
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests: pytest idioms need no docstrings/annotations; assert is the assertion API.
+# print() stays linted everywhere: CLI code allows it per line with `# noqa: T201`.
+"tests/**" = ["ANN", "D", "S101"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.isort]
+known-first-party = ["glimmer_turbo_xt"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+docstring-code-format = true
+
+# ---------------------------------------------------------------------------
+# ty: type checker
+# ---------------------------------------------------------------------------
+[tool.ty.environment]
+python-version = "3.13"
+
+[tool.ty.src]
+include = ["src", "tests"]
+
+# Strict mode: every ty rule is an error. Relax individual rules only with a
+# comment explaining why.
+[tool.ty.rules]
+all = "error"
+
+# Fallback: if this project needs mypy (e.g. for a framework plugin), remove
+# the [tool.ty] section above and uncomment this one.
+# [tool.mypy]
+# strict = true
+# python_version = "3.13"
+
+# ---------------------------------------------------------------------------
+# pytest + coverage
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+markers = [
+    "integration: tests that exercise real external systems",
+    "slow: long-running tests",
+]
+
+[tool.coverage.run]
+source = ["glimmer_turbo_xt"]
+branch = true
+# Needed so the XML report has repository-relative paths SonarQube Cloud can map.
+relative_files = true
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "if sys.version_info",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+]
+
+# `--cov-report=xml` writes Cobertura XML for SonarQube Cloud (see sonar-project.properties).
+[tool.coverage.xml]
+output = "coverage.xml"
