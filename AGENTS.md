@@ -14,8 +14,15 @@ The CLI is exposed as `glimmer-turbo-xt` and `python -m glimmer_turbo_xt`; its
 implementation is tracked in #11. Pins live in `versions.json` and the ordered patch
 series in `patches/series.json`.
 
-`uv` manages the Python project (`uv.lock`, `.python-version`). Standalone helpers in
-`scripts/` use PEP 723 inline metadata and keep their own logging configuration.
+`uv` manages the Python project (`uv.lock`, `.python-version`). Standalone helpers,
+when added, belong in `scripts/` with PEP 723 inline metadata (`uv run scripts/...`).
+
+This repository is a fork of `NevermindNilas/glimmer-turbo`; upstream changes are synced
+by merging, not with a dedicated script. Fetch `upstream`, merge the chosen upstream
+commit or `upstream/main` into a branch created from `rc`, resolve conflicts in
+`patches/glimmer-turbo/`, `patches/series.json` and `versions.json`, verify the ordered
+series with `git apply --check` against the pinned llama.cpp commit, and open the sync
+as a PR.
 
 Validate Python changes with:
 
