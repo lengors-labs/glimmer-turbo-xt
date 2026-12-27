@@ -1,8 +1,54 @@
+# Byte-compiled files and caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Tool caches
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+
+# Coverage and test reports
+.coverage
+.coverage.*
+coverage.xml
+junit.xml
+htmlcov/
+
+# SonarScanner working directory
+.scannerwork/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Editors and OS files
+.idea/
+.vscode/
+.DS_Store
+
+# Repository-local llama.cpp checkout, models, build logs and generated output
 /llama.cpp/
 /llama.cpp.tmp/
 /models/
 /build.log
-__pycache__/
+bench/results/
+.glimmer/
 
 # .opencode/opencode.jsonc holds the user's personal OpenCode overrides for
 # this repository and is never committed.
