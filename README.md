@@ -209,6 +209,18 @@ The root `opencode.jsonc` pins the [cadre](https://github.com/lengors-labs/cadre
 (`github:lengors-labs/cadre#v1.1.0`). When a new cadre version is adopted, bump the tag in a dedicated pull request
 (one PR per cadre version). The machine-local `.opencode/opencode.jsonc` override is ignored and never committed.
 
+## Deviations
+
+- **License:** this repository is a fork of the MIT-licensed `glimmer-turbo`; it keeps
+  `LICENSE` (MIT) and `LICENSE.llama.cpp` instead of the organization's default The
+  Unlicense, and `pyproject.toml` declares `MIT`.
+- **Repository-specific directories:** `patches/`, `lmstudio/` and `.github/` (organization
+  and release files) sit at the repository root alongside `src/`.
+- **Standalone helpers:** scripts in `scripts/` use PEP 723 inline metadata and keep their
+  own logging configuration (`scripts/logging_config.py`) separate from the package CLI.
+- **Distribution:** prebuilt release artifacts are published via GitHub Releases; the
+  package is not published to PyPI or as a container image.
+
 ## License
 
 MIT, like llama.cpp (`LICENSE`, `LICENSE.llama.cpp`). The model is not included: it is downloaded from

@@ -6,21 +6,30 @@
 [`NevermindNilas/glimmer-turbo`](https://github.com/NevermindNilas/glimmer-turbo):
 Muse Glimmer 1.5 30B INT4 on RTX 4090 (`sm_89`) and RTX 3090 (`sm_86`) on Windows and
 Linux. It carries an ordered patch stack pinned to a specific llama.cpp commit, one
-cross-platform Python CLI (`glimmer.py`, stdlib only, Python 3.10+), prebuilt releases,
-benchmarks and an LM Studio profile.
+cross-platform Python CLI package (`glimmer_turbo_xt` under `src/`, Python 3.13,
+stdlib-only runtime dependencies), prebuilt releases, benchmarks and an LM Studio
+profile.
 
-No package manager or external Python dependencies. Pins live in `versions.json` and
-the ordered patch series in `patches/series.json` (once added). `glimmer.py` is the
-single entry point for tool checks, fetching/patching/building llama.cpp, model
-downloads and running `llama-server`.
+The CLI is exposed as `glimmer-turbo-xt` and `python -m glimmer_turbo_xt`; its
+implementation is tracked in #11. Pins live in `versions.json` and the ordered patch
+series in `patches/series.json`.
 
-Verify changes by reviewing rendered Markdown and checking YAML/JSON/JavaScript syntax.
-For the current scripts use `bash -n install.sh run.sh` and
-`python3 -m py_compile bench/bench.py`; once the release pipeline is added run
-`bash .github/tests/test-remove-checkout-token.sh` and `node --check .releaserc.js`;
-once `glimmer.py` and its tests land run `python glimmer.py --dry-run` and the test
-suite. When patches are touched, verify the ordered series with `git apply --check`
-against the pinned llama.cpp commit.
+`uv` manages the Python project (`uv.lock`, `.python-version`). Standalone helpers in
+`scripts/` use PEP 723 inline metadata and keep their own logging configuration.
+
+Validate Python changes with:
+
+- `uv sync --locked`
+- `uv run ruff check .`
+- `uv run ruff format --check .`
+- `uv run ty check`
+- `uv run pytest --cov --cov-report=term-missing` (tests land in #14)
+
+For the shell scripts use `bash -n install.sh run.sh` and
+`python3 -m py_compile bench/bench.py`. For the release pipeline run
+`bash .github/tests/test-remove-checkout-token.sh` and `node --check .releaserc.js`.
+When patches are touched, verify the ordered series with `git apply --check` against
+the pinned llama.cpp commit.
 
 ## Branching and worktree setup
 
