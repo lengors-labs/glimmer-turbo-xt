@@ -1,10 +1,10 @@
 /**
  * semantic-release configuration for this repository.
  *
- * This layer is deliberately language-agnostic: it turns gitmoji commits into
- * versions, changelogs and GitHub releases and assumes nothing about a build
- * tool. A language template generated from this one is the only place a build
- * tool enters the picture — see the `plugins` array at the bottom of this file.
+ * This pipeline turns gitmoji commits into versions, changelogs and GitHub
+ * releases, and for this Python project bumps `[project].version` in
+ * `pyproject.toml` and `uv.lock` before tagging — see the `plugins` array at
+ * the bottom of this file.
  */
 
 /**
@@ -93,8 +93,9 @@ module.exports = {
     { name: 'chore/**', channel: 'preview', prerelease: 'preview-${name.replace(/^chore\\//, "").replace(/\\//g, "-")}' },
   ],
 
-  // The version lives in the tag and never in a file: this repository has no
-  // build tool. Language templates that have one add a `prepare` step, below.
+  // Releases are tagged `v<version>`. `[project].version` in `pyproject.toml`
+  // and `uv.lock` is bumped by the `prepare` step below before the release
+  // commit and tag are created.
   tagFormat: 'v${version}',
 
   plugins: [
@@ -106,35 +107,31 @@ module.exports = {
       },
     }],
 
+    // Updates `[project].version` in `pyproject.toml` and the matching package
+    // entry in `uv.lock` through `uv version`. The helper normalizes
+    // semantic-release preview versions (`1.0.0-preview-feat-foo.1`) to the
+    // PEP 440 local version `1.0.0+preview-feat-foo.1` (written by `uv` as
+    // `1.0.0+preview.feat.foo.1`), since the semver preview form is not PEP
+    // 440; `rc` versions are already PEP 440 and `uv` normalizes
+    // `1.2.3-rc.1` to `1.2.3rc1` itself.
+    ['@semantic-release/exec', {
+      prepareCmd: 'bash .github/scripts/update-python-version.sh "${nextRelease.version}"',
+    }],
+
+    // Commits the preceding `prepare` step's files through the GitHub API and
+    // moves local HEAD so the release tag includes the bump. Do not use
+    // `@semantic-release/git`: local commits cannot obtain GitHub's API-side
+    // signature. Never pass an author or committer (including GIT_AUTHOR_* /
+    // GIT_COMMITTER_* overrides); the App token implies the identity for
+    // GitHub to sign the commit.
+    ['@jno21/semantic-release-github-commit', {
+      files: ['pyproject.toml', 'uv.lock'],
+      commitMessage: '🔖 Update `pyproject.toml` to `${nextRelease.version}` [skip ci]',
+    }],
+
     // Publishes the GitHub release and pushes the tags. The notes generated
     // above become the release body, which is why no `CHANGELOG.md` is written:
-    // without a release-commit plugin the file would be discarded with the
-    // runner, and the release body already carries the same content.
+    // the release body already carries the same content.
     '@semantic-release/github',
-
-    // ---------------------------------------------------------------------
-    // Adding a build tool (language templates only)
-    // ---------------------------------------------------------------------
-    //
-    // This generic layer stops at the tag. A template that has a build tool
-    // adds these plugins before `@semantic-release/github`, in this order:
-    //
-    //   ['@semantic-release/exec', {
-    //     prepareCmd: './mvnw versions:set -DnewVersion=${nextRelease.version}',
-    //   }],
-    //   ['@jno21/semantic-release-github-commit', {
-    //     files: ['pom.xml'],
-    //     commitMessage: '🔖 Update `pom.xml` to `${nextRelease.version}` [skip ci]',
-    //   }],
-    //
-    // `${nextRelease.version}` is already fully resolved, prerelease suffix
-    // included, so `1.2.0-rc.1` needs no special handling.
-    //
-    // Install `@semantic-release/exec` through the workflow's `extra_plugins`;
-    // the API-side commit plugin is already installed at an exact version.
-    // It commits the preceding `prepare` steps' files and moves local HEAD so
-    // the release tag includes the bump. Do not use `@semantic-release/git`:
-    // local commits cannot obtain GitHub's API-side signature. Never pass an
-    // author or committer (including GIT_AUTHOR_* / GIT_COMMITTER_* overrides).
   ],
 }
