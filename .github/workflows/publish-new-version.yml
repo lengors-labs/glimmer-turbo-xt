@@ -7,6 +7,10 @@ on:
       - main
       - rc
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   publish-new-version:
     name: Publish new version
@@ -31,9 +35,9 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
 
-      # Never supply GIT_AUTHOR_* or GIT_COMMITTER_*: the API-side commit plugin
-      # must let the App token imply the identity for GitHub to sign the commit.
-      # This generic template remains tag-only; language templates opt into commits.
+      # Tag-only release: this pipeline never commits or bumps a version; it
+      # only creates a tag and a GitHub release. Never supply GIT_AUTHOR_* or
+      # GIT_COMMITTER_*: the App token must imply the identity for GitHub.
       - name: Publish version
         uses: cycjimmy/semantic-release-action@v4
         id: semantic-release
