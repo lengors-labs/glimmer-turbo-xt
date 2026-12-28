@@ -229,6 +229,11 @@ the sync as a pull request.
   and release files) sit at the repository root alongside `src/`.
 - **Distribution:** prebuilt release artifacts are published via GitHub Releases; the
   package is not published to PyPI or as a container image.
+- **Versioning:** package versions are derived at build time from git tags with
+  `hatch-vcs` (using the `hatchling` build backend); the release pipeline remains
+  tag-only and never commits version bumps. Preview tags are excluded from version
+  derivation, so builds at preview commits report a dev version from the last
+  non-preview tag.
 
 ## License
 

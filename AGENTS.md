@@ -16,6 +16,8 @@ series in `patches/series.json`.
 
 `uv` manages the Python project (`uv.lock`, `.python-version`). Standalone helpers,
 when added, belong in `scripts/` with PEP 723 inline metadata (`uv run scripts/...`).
+Package versions are derived from git tags at build time with `hatch-vcs` and are never
+edited by hand.
 
 This repository is a fork of `NevermindNilas/glimmer-turbo`; upstream changes are synced
 by merging, not with a dedicated script. Fetch `upstream`, merge the chosen upstream
