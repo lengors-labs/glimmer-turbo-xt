@@ -209,6 +209,17 @@ The root `opencode.jsonc` pins the [cadre](https://github.com/lengors-labs/cadre
 (`github:lengors-labs/cadre#v1.1.0`). When a new cadre version is adopted, bump the tag in a dedicated pull request
 (one PR per cadre version). The machine-local `.opencode/opencode.jsonc` override is ignored and never committed.
 
+## Upstream sync
+
+This repository is a fork of [`NevermindNilas/glimmer-turbo`](https://github.com/NevermindNilas/glimmer-turbo).
+Upstream changes are synced by merging, not with a dedicated sync script: fetch `upstream`, merge the chosen
+upstream commit or `upstream/main` into a branch created from `rc`, and keep the project-specific files (for
+example `src/`, `tests/`, `versions.json`, `patches/series.json` and the release workflows). Resolve conflicts
+in `patches/glimmer-turbo/`, then update `patches/series.json` (paths, SHA-256, origin commit and
+purpose/conflict lists) and `versions.json` (`glimmer_turbo.commit`) to match. Verify the ordered patch series
+with `git apply --check` against the pinned llama.cpp commit (`llama_cpp.commit` in `versions.json`), then open
+the sync as a pull request.
+
 ## Deviations
 
 - **License:** this repository is a fork of the MIT-licensed `glimmer-turbo`; it keeps
@@ -216,8 +227,6 @@ The root `opencode.jsonc` pins the [cadre](https://github.com/lengors-labs/cadre
   Unlicense, and `pyproject.toml` declares `MIT`.
 - **Repository-specific directories:** `patches/`, `lmstudio/` and `.github/` (organization
   and release files) sit at the repository root alongside `src/`.
-- **Standalone helpers:** scripts in `scripts/` use PEP 723 inline metadata and keep their
-  own logging configuration (`scripts/logging_config.py`) separate from the package CLI.
 - **Distribution:** prebuilt release artifacts are published via GitHub Releases; the
   package is not published to PyPI or as a container image.
 
