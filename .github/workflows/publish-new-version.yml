@@ -31,9 +31,19 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install Python 3.13
+        run: uv python install 3.13
+
       # Never supply GIT_AUTHOR_* or GIT_COMMITTER_*: the API-side commit plugin
       # must let the App token imply the identity for GitHub to sign the commit.
-      # This generic template remains tag-only; language templates opt into commits.
+      # The prepare step bumps `pyproject.toml` and `uv.lock`; the API-side
+      # commit plugin commits them so the release tag includes the bump.
       - name: Publish version
         uses: cycjimmy/semantic-release-action@v4
         id: semantic-release
@@ -43,8 +53,13 @@ jobs:
           # 404s on fork histories (see #7).
           semantic_version: 25.0.9
           # semantic-release bundles none of these, so they are installed here.
+          # @semantic-release/exec 8.x is incompatible with semantic-release
+          # 25.0.9/Node 24; 7.1.0 and @jno21/semantic-release-github-commit
+          # 1.0.1 are compatible with semantic-release 25.0.9.
           extra_plugins: |
             semantic-release-gitmoji
+            @semantic-release/exec@7.1.0
+            @jno21/semantic-release-github-commit@1.0.1
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
 
