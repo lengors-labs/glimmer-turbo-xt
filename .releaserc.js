@@ -1,10 +1,10 @@
 /**
  * semantic-release configuration for this repository.
  *
- * This layer is deliberately language-agnostic: it turns gitmoji commits into
- * versions, changelogs and GitHub releases and assumes nothing about a build
- * tool. A language template generated from this one is the only place a build
- * tool enters the picture — see the `plugins` array at the bottom of this file.
+ * The pipeline is tag-only: it turns gitmoji commits into versions, changelogs
+ * and GitHub releases. Package versions are derived from git tags at build
+ * time with `hatch-vcs`, so no plugin bumps or commits a version — see the
+ * `plugins` array at the bottom of this file.
  */
 
 /**
@@ -93,8 +93,8 @@ module.exports = {
     { name: 'chore/**', channel: 'preview', prerelease: 'preview-${name.replace(/^chore\\//, "").replace(/\\//g, "-")}' },
   ],
 
-  // The version lives in the tag and never in a file: this repository has no
-  // build tool. Language templates that have one add a `prepare` step, below.
+  // Releases are tagged `v<version>`. Package versions are derived from these
+  // tags at build time with `hatch-vcs`; the release pipeline never commits.
   tagFormat: 'v${version}',
 
   plugins: [
@@ -108,33 +108,7 @@ module.exports = {
 
     // Publishes the GitHub release and pushes the tags. The notes generated
     // above become the release body, which is why no `CHANGELOG.md` is written:
-    // without a release-commit plugin the file would be discarded with the
-    // runner, and the release body already carries the same content.
+    // the release body already carries the same content.
     '@semantic-release/github',
-
-    // ---------------------------------------------------------------------
-    // Adding a build tool (language templates only)
-    // ---------------------------------------------------------------------
-    //
-    // This generic layer stops at the tag. A template that has a build tool
-    // adds these plugins before `@semantic-release/github`, in this order:
-    //
-    //   ['@semantic-release/exec', {
-    //     prepareCmd: './mvnw versions:set -DnewVersion=${nextRelease.version}',
-    //   }],
-    //   ['@jno21/semantic-release-github-commit', {
-    //     files: ['pom.xml'],
-    //     commitMessage: '🔖 Update `pom.xml` to `${nextRelease.version}` [skip ci]',
-    //   }],
-    //
-    // `${nextRelease.version}` is already fully resolved, prerelease suffix
-    // included, so `1.2.0-rc.1` needs no special handling.
-    //
-    // Install `@semantic-release/exec` through the workflow's `extra_plugins`;
-    // the API-side commit plugin is already installed at an exact version.
-    // It commits the preceding `prepare` steps' files and moves local HEAD so
-    // the release tag includes the bump. Do not use `@semantic-release/git`:
-    // local commits cannot obtain GitHub's API-side signature. Never pass an
-    // author or committer (including GIT_AUTHOR_* / GIT_COMMITTER_* overrides).
   ],
 }
