@@ -31,7 +31,7 @@ Validate Python changes with:
 - `uv run ruff check .`
 - `uv run ruff format --check .`
 - `uv run ty check`
-- `uv run pytest --cov --cov-report=term-missing` (tests land in #14)
+- `uv run pytest --cov --cov-report=term-missing`
 
 For the benchmark helper use `python3 -m py_compile bench/bench.py`. For the
 release pipeline run `bash .github/tests/test-remove-checkout-token.sh` and
