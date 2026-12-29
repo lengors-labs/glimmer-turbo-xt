@@ -655,6 +655,7 @@ def run_pipeline(options: PipelineOptions, console: Console) -> int:
 
     binary_path: Path
     bin_dir: Path
+    patched: bool
 
     if mode == "prebuilt":
         if release_asset is None:
@@ -670,6 +671,7 @@ def run_pipeline(options: PipelineOptions, console: Console) -> int:
         state_store.save(state)
         binary_path = prebuilt_outcome.binary
         bin_dir = prebuilt_outcome.bin_dir
+        patched = True
     else:
         tools, arch = ensure_source_tools(
             work_dir=work_dir,
@@ -738,6 +740,7 @@ def run_pipeline(options: PipelineOptions, console: Console) -> int:
                     )
             raise
         state.patches = patches_state
+        patched = patches_state.get("stock") is not True
         state_store.save(state)
         build_outcome = build_source(
             work_dir=work_dir,
@@ -786,6 +789,7 @@ def run_pipeline(options: PipelineOptions, console: Console) -> int:
             target=models_outcome.target,
             draft=models_outcome.draft,
             mmproj=models_outcome.mmproj,
+            patched=patched,
         )
         return launch_server(target, passthrough=options.passthrough)
 
