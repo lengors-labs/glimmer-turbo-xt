@@ -1,0 +1,186 @@
+diff --git a/common/arg.cpp b/common/arg.cpp
+index 15c6fd6..2f3e7aa 100644
+--- a/common/arg.cpp
++++ b/common/arg.cpp
+@@ -991,6 +991,9 @@ static bool common_params_parse_ex(int argc, char ** argv, common_params_context
+         params.default_template_kwargs["preserve_reasoning"] = "true";
+     }
+
++    // glimmer-turbo-xt: resolve the draft tree defaults from the parsed speculative options
++    common_speculative_apply_tree_params(params.speculative);
++
+     return true;
+ }
+
+@@ -4453,6 +4456,25 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+             params.speculative.types.insert(params.speculative.types.end(), types.begin(), types.end());
+         }
+     ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_TYPE"));
++    add_opt(common_arg(
++        {"--spec-tree-n"}, "N",
++        "number of draft tree nodes verified per step, including the last sampled token\n"
++        "(default: 32 when draft-dflash is active, 0 otherwise; 0 or 1 disables trees; env SPEC_TREE_N overrides)",
++        [](common_params & params, int value) {
++            params.speculative.tree_n = value;
++            params.speculative.tree_n_explicit = true;
++        }
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
++    add_opt(common_arg(
++        {"--spec-tree-grow"}, "a,b,c[,d]",
++        "draft tree growth thresholds for 8, 16 and 24 nodes, with an optional fourth for 128k context\n"
++        "(default: 0.01,0.5,0.8,0.1; env SPEC_TREE_GROW overrides)",
++        [](common_params & params, const std::string & value) {
++            if (!common_draft_tree_parse_grow(value.c_str(), params.speculative.tree_grow)) {
++                throw std::invalid_argument("expected three or four comma-separated numbers");
++            }
++        }
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
+     add_opt(common_arg(
+         {"--spec-ngram-mod-n-min"}, "N",
+         string_format("minimum number of ngram tokens to use for ngram-based speculative decoding (default: %d)", params.speculative.ngram_mod.n_min),
+diff --git a/common/common.h b/common/common.h
+index e221eaa..b67362d 100644
+--- a/common/common.h
++++ b/common/common.h
+@@ -416,6 +416,11 @@ struct common_params_speculative {
+
+     common_params_speculative_ngram_cache ngram_cache;
+
++    // glimmer-turbo-xt: draft tree options, the SPEC_TREE_N / SPEC_TREE_GROW environment variables override them
++    int32_t tree_n          = 0; // --spec-tree-n (used when tree_n_explicit, otherwise 32 for draft-dflash and 0 otherwise)
++    bool    tree_n_explicit = false;
++    float   tree_grow[4]    = { 0.01f, 0.5f, 0.8f, 0.1f }; // --spec-tree-grow: thresholds for 8, 16, 24 and 128k context
++
+     bool has_dft() const {
+         return !draft.mparams.empty();
+     }
+diff --git a/common/spec-tree.cpp b/common/spec-tree.cpp
+index cae068d..01d095d 100644
+--- a/common/spec-tree.cpp
++++ b/common/spec-tree.cpp
+@@ -69,8 +69,33 @@ static int env_int(const char * name, int def) {
+     return e ? atoi(e) : def;
+ }
+
++static int32_t g_tree_n = 0;
++static float   g_tree_grow[4] = { 0.01f, 0.5f, 0.8f, 0.1f };
++
++void common_draft_tree_set_defaults(int32_t n_nodes, const float grow[4]) {
++    g_tree_n = n_nodes;
++    for (int i = 0; i < 4; ++i) {
++        g_tree_grow[i] = grow[i];
++    }
++}
++
++bool common_draft_tree_parse_grow(const char * text, float grow[4]) {
++    float parsed[4] = { 0.0f, 0.0f, 0.0f, -1.0f };
++    if (sscanf(text, "%f,%f,%f,%f", &parsed[0], &parsed[1], &parsed[2], &parsed[3]) < 3) {
++        return false;
++    }
++    for (int i = 0; i < 4; ++i) {
++        grow[i] = parsed[i];
++    }
++    return true;
++}
++
+ int32_t common_draft_tree_n() {
+-    static const int32_t n = std::min(std::max(env_int("SPEC_TREE_N", 0), 0), 64);
++    int32_t n = g_tree_n;
++    if (const char * e = getenv("SPEC_TREE_N")) {
++        n = atoi(e);
++    }
++    n = std::min(std::max(n, 0), 64);
+     return n > 1 ? n : 0;
+ }
+
+@@ -79,12 +104,17 @@ common_draft_tree_builder::options common_draft_tree_builder::options::from_env(
+     res.n_nodes = common_draft_tree_n();
+     res.fitted  = env_int("SPEC_TREE_FIT", 1) != 0;
+     res.suffix  = env_int("SPEC_TREE_SFX", 1) != 0;
++    float grow[4] = { g_tree_grow[0], g_tree_grow[1], g_tree_grow[2], g_tree_grow[3] };
+     if (const char * e = getenv("SPEC_TREE_GROW")) {
+-        if (sscanf(e, "%f,%f,%f,%f", &res.grow[0], &res.grow[1], &res.grow[2], &res.grow_128k) < 3) {
++        if (!common_draft_tree_parse_grow(e, grow)) {
+             fprintf(stderr, "%s: SPEC_TREE_GROW needs three or four numbers\n", __func__);
+             exit(1);
+         }
+     }
++    res.grow[0]   = grow[0];
++    res.grow[1]   = grow[1];
++    res.grow[2]   = grow[2];
++    res.grow_128k = grow[3];
+     return res;
+ }
+
+diff --git a/common/spec-tree.h b/common/spec-tree.h
+index 548e9ae..224834e 100644
+--- a/common/spec-tree.h
++++ b/common/spec-tree.h
+@@ -32,7 +32,15 @@ struct common_draft_tree {
+     int32_t find(int32_t v, llama_token id) const;
+ };
+
+-// env SPEC_TREE_N: rows verified per step, the last sampled token included (0: linear drafts), the largest size with SPEC_TREE_GROW
++// glimmer-turbo-xt: CLI/default tree settings, overridden by the SPEC_TREE_N / SPEC_TREE_GROW environment variables.
++// grow holds the thresholds for 8, 16 and 24 nodes and the optional 128k context one (-1: same at every length)
++void common_draft_tree_set_defaults(int32_t n_nodes, const float grow[4]);
++
++// parse --spec-tree-grow / SPEC_TREE_GROW: three or four comma-separated numbers, false when fewer than three
++bool common_draft_tree_parse_grow(const char * text, float grow[4]);
++
++// rows verified per step, the last sampled token included (0: linear drafts), the largest size with SPEC_TREE_GROW;
++// defaults to --spec-tree-n and falls back to SPEC_TREE_N when set
+ int32_t common_draft_tree_n();
+
+ struct common_draft_tree_builder {
+diff --git a/common/speculative.cpp b/common/speculative.cpp
+index c4b63ad..c4fd370 100644
+--- a/common/speculative.cpp
++++ b/common/speculative.cpp
+@@ -3170,6 +3170,19 @@ int32_t common_speculative_n_max(const common_params_speculative * spec) {
+     return n_max;
+ }
+
++void common_speculative_apply_tree_params(const common_params_speculative & params) {
++    // draft-dflash also drives the DFlash2 tree builder (picked from the loaded draft model)
++    bool has_dflash = false;
++    for (const auto type : params.types) {
++        if (type == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH || type == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2) {
++            has_dflash = true;
++            break;
++        }
++    }
++    const int32_t n_nodes = params.tree_n_explicit ? params.tree_n : (has_dflash ? 32 : 0);
++    common_draft_tree_set_defaults(n_nodes, params.tree_grow);
++}
++
+ int32_t common_speculative_n_max(const common_speculative * spec) {
+     int32_t n_max = 0;
+
+diff --git a/common/speculative.h b/common/speculative.h
+index b40c171..496ade0 100644
+--- a/common/speculative.h
++++ b/common/speculative.h
+@@ -27,6 +27,9 @@ std::string common_speculative_type_to_str(enum common_speculative_type type);
+ // return the max number of draft tokens based on the speculative parameters
+ int32_t common_speculative_n_max(const common_params_speculative * spec);
+
++// apply the glimmer-turbo-xt draft tree CLI options/defaults (env SPEC_TREE_N / SPEC_TREE_GROW still override them)
++void common_speculative_apply_tree_params(const common_params_speculative & params);
++
+ // return the max number of draft tokens from the initialized implementations
+ int32_t common_speculative_n_max(const common_speculative * spec);
+
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index 3f750ac..91e48d0 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -1355,6 +1355,8 @@ private:
+         const bool is_resume = sleeping;
+
+         params_base = params;
++        // glimmer-turbo-xt: the draft tree default may depend on the speculative type resolved from the draft model
++        common_speculative_apply_tree_params(params_base.speculative);
+         const auto output_limits = server_output_limits(params_base);
+         params_base.n_outputs_max = output_limits.total;
+         params_base.n_outputs_max_per_seq = output_limits.per_seq;

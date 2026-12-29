@@ -147,6 +147,23 @@
         "tools/server/server-slot-sched.cpp",
         "tools/server/server-slot-sched.h"
       ]
+    },
+    {
+      "path": "patches/glimmer-turbo/glimmer-spec-tree-args.patch",
+      "origin": {
+        "repository": "https://github.com/lengors-labs/glimmer-turbo-xt"
+      },
+      "sha256": "0286530b8542d2e9bf03c62242c5cd26b795bc14760f45c635224af7cc8282f1",
+      "purpose": "Local glimmer-turbo-xt patch (not vendored upstream): add --spec-tree-n and --spec-tree-grow llama-server options for draft tree decoding, with SPEC_TREE_N / SPEC_TREE_GROW as environment overrides and defaults matching glimmer-turbo-xt.",
+      "may_conflict_with": [
+        "common/arg.cpp",
+        "common/common.h",
+        "common/spec-tree.cpp",
+        "common/spec-tree.h",
+        "common/speculative.cpp",
+        "common/speculative.h",
+        "tools/server/server-context.cpp"
+      ]
     }
   ]
 }
