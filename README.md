@@ -10,13 +10,29 @@ you can run yourself. You get the normal llama.cpp server: web UI and OpenAI-com
 
 ## Benchmarks
 
+> **Provenance:** the tables in this section are inherited from upstream
+> [`NevermindNilas/glimmer-turbo`](https://github.com/NevermindNilas/glimmer-turbo) and
+> are author-reported or community-reported, not independently verified in this fork.
+> They were reported on an RTX 3090, Core i7-13700K, CachyOS Linux with CUDA 13.5.
+> This fork pins llama.cpp `e922afc6eaafefa3aafe1ef5a806643171b46841` and upstream
+> glimmer-turbo `d5837e4df34aa265ec292a3c0cb5f7c82d5e4c98`, with the ordered patch
+> series in `patches/series.json`. Runs recorded by `scripts/bench.py` store the
+> GPU/VRAM and driver metadata detected by `nvidia-smi` (first GPU on multi-GPU hosts),
+> optional `--cuda-version` and `--toolchain` metadata values supplied by the operator,
+> commits and patch hashes, and the server's raw timing counters (including `cache_n`)
+> alongside derived speeds in each result JSON file.
+>
+> **RTX 4090 baseline pending:** no RTX 4090 (`sm_89`) results have been measured for
+> this fork yet. See [Run the benchmark](#run-the-benchmark) for the stock-versus-patched
+> workflow that records them.
+
 RTX 3090, Core i7-13700K, CachyOS Linux, 2026-12-19. The card has a mild tune (custom voltage curve, 365 W limit, memory at
 10,126 instead of 9,751 MHz) that was the same in every run, so a stock card will be a little slower in all columns. A desktop
 and a browser were open during the public test. All columns use the same llama.cpp commit, the same
 official INT4 model and drafter files, 262,144 tokens of context with a q8_0 cache, and the sampling Meta recommends
 (temperature 1, top-p 0.95, top-k 64). Speeds are generated tokens per second, without prompt reading.
 
-### Fixed public prompts (`bench/bench.py`)
+### Fixed public prompts (`scripts/bench.py`) — author-reported (unverified)
 
 | prompt | no drafter | stock | glimmer-turbo |
 |---|---|---|---|
@@ -38,15 +54,20 @@ official INT4 model and drafter files, 262,144 tokens of context with a q8_0 cac
 
 "Stock" uses the drafter with the best setting we found for it (probabilistic drafts of 7 tokens). 3 answers per prompt, up
 to 700 tokens each, pooled over 3 runs of glimmer-turbo (200, 178 and 198 tokens per second: an active desktop takes GPU time)
-and 2 of stock (113 and 113). The column without a drafter has 1 answer of up to 500 tokens, from an earlier session. Raw numbers are in `bench/results/`.
+and 2 of stock (113 and 113). The column without a drafter has 1 answer of up to 500 tokens, from an earlier session. Raw numbers were not committed to this repository.
+
+The inherited stock column used the older 7 draft tokens setting. Current
+`glimmer-turbo-xt` launches both stock and patched builds with `--spec-draft-n-max 15`,
+so stock-versus-patched runs recorded with `scripts/bench.py` are internally consistent
+but will not exactly reproduce that inherited stock column.
 
 The VRAM of glimmer-turbo in both tables was measured again on 2026-12-21, after a 20,000 token prompt, because
 `GLIMMER_MASK_FREE` lowered it (from 17,882 and 20,178). The speeds are from 2026-12-19. The faster prompt
 reading of 2026-12-22 (see below) adds about 30 MiB.
 
-### The same benchmark on someone else's card
+### The same benchmark on someone else's card — community-reported (unverified)
 
-Reported by a user in December 2026: another RTX 3090 in a home server without a desktop (Ryzen 9 7940HS), `bench/bench.py`
+Reported by a user in December 2026: another RTX 3090 in a home server without a desktop (Ryzen 9 7940HS), the benchmark helper
 with 3 answers per prompt, and an uncensored INT4 version of the model instead of Meta's file. I did not run or check this myself.
 
 | prompt | table above | their run |
@@ -66,7 +87,7 @@ with 3 answers per prompt, and an uncensored INT4 version of the model instead o
 | milliseconds per step | 22.5 | 21.1 |
 | prompt reading (tokens per second) | 1710 | 1884 |
 
-### Coding agent replay
+### Coding agent replay — author-reported (unverified)
 
 24 real turns of one coding agent session, 7,000 to 37,000 tokens of context, 524,288 tokens of cache, top-k 20, with a
 small LoRA adapter loaded. The session is private, so you cannot repeat this one.
@@ -80,7 +101,7 @@ small LoRA adapter loaded. The session is private, so you cannot repeat this one
 
 Stock here is the older, slower setting (greedy drafts of 7 tokens), so part of this gain is the better draft setting.
 
-### Long contexts
+### Long contexts — author-reported (unverified)
 
 Added 2026-12-22, measured on the same card. Before that, everything was tuned at 7,000 to 37,000 tokens.
 
@@ -149,11 +170,62 @@ default, so add `--api-key` before opening it to a network.
 
 ### Run the benchmark
 
+The benchmark helper runs against an already running llama-server; it does not start or
+configure the server. From the repository checkout, install the locked environment once:
+
 ```bash
-./run.sh                                  # in one terminal
-python3 bench/bench.py mycard             # in another, 3 to 5 minutes
-python3 bench/bench.py --compare stock turbo mycard
+uv sync --locked
 ```
+
+Start the stock server in the first terminal. `uv run glimmer-turbo-xt --stock --run` is
+a foreground server that builds or rebuilds the stock build when the mode changes; wait
+until the server reports the model loaded:
+
+```bash
+uv run glimmer-turbo-xt --stock --run
+```
+
+In a second terminal, record the stock baseline. `--cuda-version` and `--toolchain` are
+optional metadata flags (they are not detected automatically); GPU, VRAM and driver
+metadata is read with `nvidia-smi` (first GPU on multi-GPU hosts; use `--no-nvidia-smi`
+or `--gpu-label` to override):
+
+```bash
+uv run scripts/bench.py stock \
+  --variant stock \
+  --cuda-version 13.5 \
+  --toolchain "GCC 15, CUDA 13.5"
+```
+
+Stop the stock server with Ctrl+C, then start the patched build in the first terminal.
+Switching between `--stock` and patched rebuilds the binary and restarts the foreground
+server; wait for the model to load again:
+
+```bash
+uv run glimmer-turbo-xt --run
+```
+
+Record the patched baseline and print the comparison in the second terminal:
+
+```bash
+uv run scripts/bench.py patched \
+  --variant patched \
+  --cuda-version 13.5 \
+  --toolchain "GCC 15, CUDA 13.5"
+uv run scripts/bench.py --compare stock patched
+```
+
+By default the `contexts` suite measures a `short` prompt and prompts sized for `32k`,
+`128k` and `262k` context windows. Use `--contexts 32768,131072` (for example) to run a
+subset or different context sizes, or `--suite fixed` for the eight static fixed prompts
+plus the `long context` prompt when a local `llama.cpp` checkout is present. The helper
+looks for `llama.cpp/src/llama-kv-cache.cpp` under `llama.cpp/` and
+`.glimmer/work/llama.cpp/`; use `--llama-source-dir DIR` to point at another checkout,
+otherwise `long context` is skipped with a warning. Prompts are sized to fit the server
+context reported by `/props` while leaving room for `--max-tokens`; targets that do not
+fit are skipped with a warning, and each result records the actual `prompt_tokens`
+reported by the server. Results are written to `bench/results/<label>.json` (untracked
+and gitignored) and include the provenance metadata described above.
 
 ### Problems
 

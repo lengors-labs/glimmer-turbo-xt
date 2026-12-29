@@ -33,9 +33,9 @@ Validate Python changes with:
 - `uv run ty check`
 - `uv run pytest --cov --cov-report=term-missing`
 
-For the benchmark helper use `python3 -m py_compile bench/bench.py`. For the
-release pipeline run `bash .github/tests/test-remove-checkout-token.sh` and
-`node --check .releaserc.js`.
+For the benchmark helper use `python3 -m py_compile scripts/bench.py` and
+`uv run scripts/bench.py --help`. For the release pipeline run
+`bash .github/tests/test-remove-checkout-token.sh` and `node --check .releaserc.js`.
 When patches are touched, verify the ordered series with `git apply --check` against
 the pinned llama.cpp commit.
 
