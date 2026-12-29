@@ -101,7 +101,10 @@ jobs:
         run: uv sync --locked
 
       - name: Check benchmark helper syntax
-        run: python3 -m py_compile bench/bench.py
+        run: python3 -m py_compile scripts/bench.py
+
+      - name: Check benchmark helper CLI help
+        run: uv run scripts/bench.py --help
 
       - name: Check release configuration syntax
         run: node --check .releaserc.js

@@ -112,7 +112,7 @@ docstring-code-format = true
 python-version = "3.13"
 
 [tool.ty.src]
-include = ["src", "tests"]
+include = ["src", "tests", "scripts"]
 
 # Strict mode: every ty rule is an error. Relax individual rules only with a
 # comment explaining why.
