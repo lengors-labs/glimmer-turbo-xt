@@ -169,7 +169,13 @@ class StateStore:
 
         temp_path = Path(temp_name)
         try:
-            with os.fdopen(file_descriptor, "w", encoding="utf-8") as handle:
+            try:
+                handle = os.fdopen(file_descriptor, "w", encoding="utf-8")
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.close(file_descriptor)
+                raise
+            with handle:
                 json.dump(state.to_dict(), handle, indent=2, sort_keys=True)
                 handle.write("\n")
                 handle.flush()
