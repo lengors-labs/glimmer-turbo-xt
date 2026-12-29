@@ -203,6 +203,20 @@ output layer (averages and six main directions of its hidden state). They contai
 - 300 tokens per second is reached on some answers, not on average. Reading the weights once takes about 15 ms per step, so
   more needs a drafter that guesses better.
 
+## LM Studio profile
+
+`lmstudio/profile.json` carries the metadata `lmb` uses to package the Windows CUDA 13 build, plus a recommended LM Studio override preset:
+
+- `server.relativePath` (`glimmer/llama-server.exe`), `backendName`, display metadata and `modelHints` matching the default model set in `versions.json` (target filename, draft filename and target SHA-256).
+- `lmstudioOverride` is a recommended preset for LM Studio's per-model **llama.cpp Arguments Override** UI: `overrides` sets `--cache-type-k`/`--cache-type-v` to `q8_0`, `--parallel 1`, `--ctx-size 262144`, `--batch-size 1536` and `--flash-attn on`; `additionalArgs` adds `--spec-type draft-dflash`, `--model-draft <absolute path to draft GGUF>`, `--spec-draft-n-max 15`, `--spec-tree-n 32`, `--spec-tree-grow 0.01,0.5,0.8,0.1` and `--n-gpu-layers-draft 999`. `recommendedLoadSettings` records the matching parallel, context, Flash Attention and unified-KV settings.
+- The profile is display metadata and a recommended preset only: it has no profile-level `env`, launcher, `extraArgs` or `replaceArgs`. Never override LM Studio-owned `--model`, `--host`, `--port` or `--api-key` in the profile or the override UI. The profile does not set `--load-mode`; if overriding it in the UI use `mmap` or `auto`, never `none`.
+- The `<absolute path to draft GGUF>` placeholder is machine-specific and is resolved by `lmb --draft-model` when it prints or writes the override guide.
+- `lmstudio/profile.schema.json` is a local JSON Schema (draft 2020-12) mirror of the `lmb#7` contract used for validation and tests in this repository; the canonical schema is owned by `lengors-labs/lmb`.
+
+The patched `llama-server` exposes the draft-tree knobs as CLI flags: `--spec-tree-n N` (default `32` when `draft-dflash` speculative decoding is active, otherwise `0`; `0` or `1` disables trees) and `--spec-tree-grow a,b,c[,d]` (default `0.01,0.5,0.8,0.1`). The grow default applies whenever trees are active, including when trees are enabled only through `SPEC_TREE_N` (previously an unset grow used zero thresholds). The `SPEC_TREE_N` and `SPEC_TREE_GROW` environment variables remain supported and override the CLI/default values; `GLIMMER_MASK_FREE` and `GLIMMER_CHAT_CACHE` already default on and their environment variables are honoured by the patched server. `glimmer-turbo-xt --run` passes `--batch-size 1536` and the tree flags explicitly for patched builds; stock builds (`--stock`) omit the patched-only tree flags. Because the defaults are on the command line, an inherited `LLAMA_ARG_BATCH` no longer overrides `--batch-size 1536` (the CLI wins): use `-- --batch-size N` instead. Passthrough arguments after `--` are appended last, so a later flag overrides a default. The flag names in the profile were verified against the pinned llama.cpp commit (`e922afc6eaafefa3aafe1ef5a806643171b46841`), and no LM Studio-owned arguments are overridden.
+
+`versions.json` pins LM Studio `0.4.32` with template `llama.cpp-win-x86_64-nvidia-cuda13-avx2`. The Windows/`sm_89` LM Studio smoke test remains manual and has not been run in this environment.
+
 ## OpenCode configuration
 
 The root `opencode.jsonc` pins the [cadre](https://github.com/lengors-labs/cadre) OpenCode plugin by release tag
