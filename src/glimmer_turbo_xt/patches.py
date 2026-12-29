@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from glimmer_turbo_xt.commands import CommandOutput, run_capture
@@ -28,6 +28,20 @@ class VerifiedPatch:
     sha256: str
 
 
+def _relative_patch_path(entry_path: str) -> Path:
+    posix = PurePosixPath(entry_path.replace("\\", "/"))
+    windows = PureWindowsPath(entry_path)
+    if (
+        not posix.parts
+        or posix.is_absolute()
+        or windows.is_absolute()
+        or bool(windows.drive)
+        or ".." in posix.parts
+    ):
+        raise PatchError(f"patch path {entry_path!r} must be relative to the repository root")
+    return Path(*posix.parts)
+
+
 def verify_patch_series(repo_root: Path, series: PatchSeries) -> tuple[VerifiedPatch, ...]:
     """Verify every patch exists and matches its pinned SHA-256.
 
@@ -45,9 +59,7 @@ def verify_patch_series(repo_root: Path, series: PatchSeries) -> tuple[VerifiedP
     root = repo_root.resolve()
     verified: list[VerifiedPatch] = []
     for entry in series.patches:
-        relative = Path(entry.path)
-        if relative.is_absolute() or ".." in relative.parts:
-            raise PatchError(f"patch path {entry.path!r} must be relative to the repository root")
+        relative = _relative_patch_path(entry.path)
         patch_path = (repo_root / relative).resolve()
         if not patch_path.is_relative_to(root):
             raise PatchError(f"patch path escapes the repository root: {entry.path}")
