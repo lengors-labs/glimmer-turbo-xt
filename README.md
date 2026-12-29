@@ -203,6 +203,26 @@ output layer (averages and six main directions of its hidden state). They contai
 - 300 tokens per second is reached on some answers, not on average. Reading the weights once takes about 15 ms per step, so
   more needs a drafter that guesses better.
 
+## Draft tree CLI flags
+
+The patched `llama-server` and `llama-cli` expose the draft-tree settings through the common argument parser:
+
+- `--spec-tree-n N`: number of draft tree nodes verified per step. It defaults to `32` when `draft-dflash` speculative
+  decoding is active and to `0` otherwise; `0` or `1` disables trees, and values are clamped to `0..64`.
+- `--spec-tree-grow a,b,c[,d]`: draft tree growth thresholds for 8, 16 and 24 nodes, with an optional fourth value for
+  128k context. It defaults to `0.01,0.5,0.8,0.1`.
+
+The `SPEC_TREE_N` and `SPEC_TREE_GROW` environment variables override the CLI values and defaults. The
+`--spec-tree-grow` default applies whenever trees are active, including when trees are enabled only through
+`SPEC_TREE_N` (previously an unset grow used zero thresholds). `GLIMMER_*` environment variables are honored by the
+patched server.
+
+`glimmer-turbo-xt --run` passes `--batch-size 1536` for every build and passes the tree flags explicitly for patched
+builds; stock (`--stock`) builds omit the patched-only tree flags. Passthrough arguments after `--` are appended last, so
+a later flag overrides a default; use `-- --batch-size N` to override the batch size. Because `--batch-size 1536` is on
+the command line, an inherited `LLAMA_ARG_BATCH` no longer overrides it. The flags were verified against the pinned
+llama.cpp commit `e922afc6eaafefa3aafe1ef5a806643171b46841`.
+
 ## OpenCode configuration
 
 The root `opencode.jsonc` pins the [cadre](https://github.com/lengors-labs/cadre) OpenCode plugin by release tag
