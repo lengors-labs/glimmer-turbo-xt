@@ -23,9 +23,5 @@
         }
       }
     }
-  },
-  "lmstudio": {
-    "version": "0.4.32",
-    "template": "llama.cpp-win-x86_64-nvidia-cuda13-avx2"
   }
 }

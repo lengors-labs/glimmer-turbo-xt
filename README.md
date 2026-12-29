@@ -225,7 +225,7 @@ the sync as a pull request.
 - **License:** this repository is a fork of the MIT-licensed `glimmer-turbo`; it keeps
   `LICENSE` (MIT) and `LICENSE.llama.cpp` instead of the organization's default The
   Unlicense, and `pyproject.toml` declares `MIT`.
-- **Repository-specific directories:** `patches/`, `lmstudio/` and `.github/` (organization
+- **Repository-specific directories:** `patches/` and `.github/` (organization
   and release files) sit at the repository root alongside `src/`.
 - **Distribution:** prebuilt release artifacts are published via GitHub Releases; the
   package is not published to PyPI or as a container image.

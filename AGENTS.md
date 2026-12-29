@@ -7,8 +7,7 @@
 Muse Glimmer 1.5 30B INT4 on RTX 4090 (`sm_89`) and RTX 3090 (`sm_86`) on Windows and
 Linux. It carries an ordered patch stack pinned to a specific llama.cpp commit, one
 cross-platform Python CLI package (`glimmer_turbo_xt` under `src/`, Python 3.13,
-stdlib-only runtime dependencies), prebuilt releases, benchmarks and an LM Studio
-profile.
+stdlib-only runtime dependencies), prebuilt releases and benchmarks.
 
 The CLI is exposed as `glimmer-turbo-xt` and `python -m glimmer_turbo_xt`; its
 implementation is tracked in #11. Pins live in `versions.json` and the ordered patch
