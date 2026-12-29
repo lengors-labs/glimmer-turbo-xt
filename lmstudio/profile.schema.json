@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/lengors-labs/glimmer-turbo-xt/lmstudio/profile.schema.json",
+  "title": "Glimmer Turbo XT LM Studio profile",
+  "description": "Local mirror of the lengors-labs/lmb profile contract (lmb#7) for validation and tests. The canonical schema is owned by lengors-labs/lmb.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "backendName",
+    "displayName",
+    "description",
+    "server",
+    "modelHints",
+    "lmstudioOverride",
+    "recommendedLoadSettings"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "backendName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "server": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relativePath"],
+      "properties": {
+        "relativePath": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "modelHints": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["filename", "draftFilename", "sha256"],
+      "properties": {
+        "filename": {
+          "type": "string",
+          "minLength": 1
+        },
+        "draftFilename": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "lmstudioOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["overrides", "additionalArgs", "note"],
+      "properties": {
+        "overrides": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "additionalArgs": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "recommendedLoadSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parallel", "contextLength", "flashAttention", "kvUnified"],
+      "properties": {
+        "parallel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "contextLength": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "flashAttention": {
+          "type": "boolean"
+        },
+        "kvUnified": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

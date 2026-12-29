@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "backendName": "llama.cpp-win-x86_64-nvidia-cuda13-avx2-glimmerxt",
+  "displayName": "Glimmer Turbo XT (CUDA 13)",
+  "description": "Muse Glimmer 1.5 INT4 + DFlash-2; glimmer-turbo-xt build",
+  "server": {
+    "relativePath": "glimmer/llama-server.exe"
+  },
+  "modelHints": {
+    "filename": "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
+    "draftFilename": "dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
+    "sha256": "ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91"
+  },
+  "lmstudioOverride": {
+    "overrides": {
+      "--cache-type-k": "q8_0",
+      "--cache-type-v": "q8_0",
+      "--parallel": "1",
+      "--ctx-size": "262144",
+      "--batch-size": "1536",
+      "--flash-attn": "on"
+    },
+    "additionalArgs": [
+      ["--spec-type", "draft-dflash"],
+      ["--model-draft", "<absolute path to draft GGUF>"],
+      ["--spec-draft-n-max", "15"],
+      ["--spec-tree-n", "32"],
+      ["--spec-tree-grow", "0.01,0.5,0.8,0.1"],
+      ["--n-gpu-layers-draft", "999"]
+    ],
+    "note": "Leave LM Studio's own speculative-decoding toggle off; disable/remove any conflicting flags in the Arguments Override UI."
+  },
+  "recommendedLoadSettings": {
+    "parallel": 1,
+    "contextLength": 262144,
+    "flashAttention": true,
+    "kvUnified": true
+  }
+}
