@@ -27,14 +27,6 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-_SERVER_ENV_DEFAULTS = {
-    "GLIMMER_MASK_FREE": "1",
-    "GLIMMER_CHAT_CACHE": "1",
-    "SPEC_TREE_N": "32",
-    "SPEC_TREE_GROW": "0.01,0.5,0.8,0.1",
-    "LLAMA_ARG_BATCH": "1536",
-}
-
 
 @dataclass(frozen=True, slots=True)
 class RunTarget:
@@ -45,6 +37,7 @@ class RunTarget:
     target: Path
     draft: Path
     mmproj: Path | None = None
+    patched: bool = True
 
 
 def _has_mmap_disabled(args: Sequence[str]) -> bool:
@@ -75,7 +68,8 @@ def build_server_command(
         passthrough: Additional llama-server arguments after ``--``.
 
     Returns:
-        Command argument list.
+        Command argument list. Patched builds also get the draft-tree flags;
+        stock builds omit them.
 
     Raises:
         RunError: If passthrough arguments attempt to disable mmap loading.
@@ -101,6 +95,8 @@ def build_server_command(
         "1",
         "-c",
         "262144",
+        "--batch-size",
+        "1536",
         "-ctk",
         "q8_0",
         "-ctv",
@@ -113,24 +109,37 @@ def build_server_command(
         "draft-dflash",
         "--spec-draft-n-max",
         "15",
-        "--jinja",
-        "--load-mode",
-        "mmap",
-        "--temp",
-        "1.0",
-        "--top-p",
-        "0.95",
-        "--top-k",
-        "64",
-        "--host",
-        "127.0.0.1",
-        "--port",
-        "8080",
-        "--alias",
-        "muse-glimmer-1.5-30b",
-        "--chat-template-kwargs",
-        chat_template_kwargs,
     ]
+    if target.patched:
+        command.extend(
+            [
+                "--spec-tree-n",
+                "32",
+                "--spec-tree-grow",
+                "0.01,0.5,0.8,0.1",
+            ]
+        )
+    command.extend(
+        [
+            "--jinja",
+            "--load-mode",
+            "mmap",
+            "--temp",
+            "1.0",
+            "--top-p",
+            "0.95",
+            "--top-k",
+            "64",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "8080",
+            "--alias",
+            "muse-glimmer-1.5-30b",
+            "--chat-template-kwargs",
+            chat_template_kwargs,
+        ]
+    )
     if target.mmproj is not None:
         command.extend(["--mmproj", str(target.mmproj)])
     command.extend(passthrough)
@@ -148,11 +157,9 @@ def build_server_environment(
         base: Base environment; defaults to ``os.environ``.
 
     Returns:
-        Environment with glimmer defaults and library search paths.
+        Environment with inherited variables and library search paths.
     """
     environment = dict(os.environ if base is None else base)
-    for key, value in _SERVER_ENV_DEFAULTS.items():
-        environment.setdefault(key, value)
 
     platform_key = current_platform()
     if platform_key == "linux":
