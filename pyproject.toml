@@ -28,6 +28,7 @@ glimmer-turbo-xt = "glimmer_turbo_xt.cli:main"
 # PEP 735 dependency groups: dev-only tooling, installed by default by `uv sync`.
 [dependency-groups]
 dev = [
+    "jsonschema>=4.25.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.8",
