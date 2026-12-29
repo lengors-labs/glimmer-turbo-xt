@@ -1,10 +1,10 @@
 /**
  * semantic-release configuration for this repository.
  *
- * This pipeline turns gitmoji commits into versions, changelogs and GitHub
- * releases, and for this Python project bumps `[project].version` in
- * `pyproject.toml` and `uv.lock` before tagging — see the `plugins` array at
- * the bottom of this file.
+ * The pipeline is tag-only: it turns gitmoji commits into versions, changelogs
+ * and GitHub releases. Package versions are derived from git tags at build
+ * time with `hatch-vcs`, so no plugin bumps or commits a version — see the
+ * `plugins` array at the bottom of this file.
  */
 
 /**
@@ -93,9 +93,8 @@ module.exports = {
     { name: 'chore/**', channel: 'preview', prerelease: 'preview-${name.replace(/^chore\\//, "").replace(/\\//g, "-")}' },
   ],
 
-  // Releases are tagged `v<version>`. `[project].version` in `pyproject.toml`
-  // and `uv.lock` is bumped by the `prepare` step below before the release
-  // commit and tag are created.
+  // Releases are tagged `v<version>`. Package versions are derived from these
+  // tags at build time with `hatch-vcs`; the release pipeline never commits.
   tagFormat: 'v${version}',
 
   plugins: [
@@ -105,28 +104,6 @@ module.exports = {
         template: RELEASE_NOTES_TEMPLATE,
         helpers: { sections },
       },
-    }],
-
-    // Updates `[project].version` in `pyproject.toml` and the matching package
-    // entry in `uv.lock` through `uv version`. The helper normalizes
-    // semantic-release preview versions (`1.0.0-preview-feat-foo.1`) to the
-    // PEP 440 local version `1.0.0+preview-feat-foo.1` (written by `uv` as
-    // `1.0.0+preview.feat.foo.1`), since the semver preview form is not PEP
-    // 440; `rc` versions are already PEP 440 and `uv` normalizes
-    // `1.2.3-rc.1` to `1.2.3rc1` itself.
-    ['@semantic-release/exec', {
-      prepareCmd: 'bash .github/scripts/update-python-version.sh "${nextRelease.version}"',
-    }],
-
-    // Commits the preceding `prepare` step's files through the GitHub API and
-    // moves local HEAD so the release tag includes the bump. Do not use
-    // `@semantic-release/git`: local commits cannot obtain GitHub's API-side
-    // signature. Never pass an author or committer (including GIT_AUTHOR_* /
-    // GIT_COMMITTER_* overrides); the App token implies the identity for
-    // GitHub to sign the commit.
-    ['@jno21/semantic-release-github-commit', {
-      files: ['pyproject.toml', 'uv.lock'],
-      commitMessage: '🔖 Update `pyproject.toml` to `${nextRelease.version}` [skip ci]',
     }],
 
     // Publishes the GitHub release and pushes the tags. The notes generated

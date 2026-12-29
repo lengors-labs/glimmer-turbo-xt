@@ -109,7 +109,6 @@ wheels = [
 
 [[package]]
 name = "glimmer-turbo-xt"
-version = "0.0.0"
 source = { editable = "." }
 
 [package.dev-dependencies]
