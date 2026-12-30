@@ -4,8 +4,13 @@
 (MIT). The evaluation patches under `patches/sm89/` are **adapted local ports** of
 cross-platform tuning additions from the following MIT-licensed sources. They were
 rebased onto this repository's pinned llama.cpp and five-patch stack with duplicate
-hunks removed, the pieces listed below excluded, and all new optimizations gated
-behind default-off runtime switches (see `README.md`).
+hunks removed and the pieces listed below excluded. On active sm_89 devices the measured defaults
+are enabled on the matching paths, while experimental or losing candidates
+remain opt-in; all runtime toggles are available via environment variables, and the
+primary sm_89 tuning and KV-mode overrides also have CLI flags (not every experimental
+toggle has a CLI flag) — see `README.md`. The local
+`patches/sm89/glimmer-runtime-flags.patch` is a glimmer-turbo-xt adaptation (not vendored
+upstream) that adds LM Studio-facing CLI flags mapped to the same runtime toggles.
 
 ## Ported sources and per-patch provenance pins
 
@@ -30,6 +35,9 @@ behind default-off runtime switches (see `README.md`).
     `7ffd54a96d6b1e6b7e730c85d6fe561ef0d517a0`
   - `patches/sm89/glimmer-opt3-prefill-4090.patch` — introduced in
     `77aa2ca757e5f76edbc91a015b326fbed3ae46d0`
+- [`lengors-labs/glimmer-turbo-xt`](https://github.com/lengors-labs/glimmer-turbo-xt)
+  - `patches/sm89/glimmer-runtime-flags.patch` — local adaptation adding runtime CLI
+    flags for LM Studio per-model argument overrides (no upstream provenance)
 - [`NevermindNilas/glimmer-turbo`](https://github.com/NevermindNilas/glimmer-turbo)
   - Upstream pin: `d5837e4df34aa265ec292a3c0cb5f7c82d5e4c98`
 - [`ggml-org/llama.cpp`](https://github.com/ggml-org/llama.cpp)
@@ -43,7 +51,9 @@ the long-context draft-tree history shortcut (dropped to keep the baseline
 full-prefix history compare), v0.4.1 Windows build fixes, and old `glimmer-turbo`
 or ungated `w8` copies. No model weights and no benchmark result files are copied
 from the ported sources; benchmark numbers reported in those repositories have not
-been reproduced or independently verified here.
+been reproduced or independently verified here. The measured RTX 4090 results in
+`README.md` are from this repository's local runs on the evaluation build and remain
+unverified.
 
 ## License
 

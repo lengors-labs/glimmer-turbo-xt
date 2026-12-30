@@ -43,8 +43,8 @@ independently verified. Raw result JSON files are untracked and gitignored in
   in `patches/series.json` at the time of the run (`glimmer-turbo.patch` `44e515ba`,
   `glimmer-w8-attn.patch` `94a7385f`, `glimmer-mask-free-attn.patch` `77a196d3`,
   `glimmer-chat-cache.patch` `6a8cbc4b`, `glimmer-spec-tree-args.patch` `0286530b`).
-  The opt-in evaluation patches under `patches/sm89/` were added afterwards and were
-  not part of this baseline measurement.
+  The evaluation patches under `patches/sm89/` were added afterwards and were not
+  part of this baseline measurement.
 - **Settings:** `contexts` suite with nominal `32k`/`128k`/`262k` targets, 262,144-token
   context with q8_0 KV cache; actual `prompt_tokens` per request were 181 (`short`),
   31,467 (`32k`), 128,978 (`128k`) and 259,561 (`262k`). 3 seeds per context, up to
@@ -353,37 +353,128 @@ llama.cpp commit `e922afc6eaafefa3aafe1ef5a806643171b46841`.
 The patch series also carries adapted local ports of cross-platform evaluation
 additions from [`shan-mx/glimmer-turbo-4090`](https://github.com/shan-mx/glimmer-turbo-4090)
 and [`ApatheticMioz/glimmer-turbo-win`](https://github.com/ApatheticMioz/glimmer-turbo-win)
-(see `NOTICE.md` for per-patch provenance). All added optimizations are opt-in and
-default to the behavior of the current five-patch patched stack, so one source build
-can be A/B tested at runtime. `glimmer-turbo-xt` CLI/config defaults and the default
-`SPEC_TREE_GROW` are unchanged, and no measured RTX 4090 tuning results are claimed
-yet.
+(see `NOTICE.md` for per-patch provenance), plus the local
+`glimmer-runtime-flags.patch` for LM Studio CLI overrides. All eight existing
+adapted patches stay in the series; losing or unmeasured candidates are available as
+opt-ins.
 
-A/B baseline notes:
+On an **active sm_89 device**, the compiled defaults are the measured `comb-final-stack`
+defaults: `GLIMMER_U4_P2` on (`auto`, >64 columns), `GLIMMER_Q8_ATTN` on,
+`GLIMMER_Q8_W16` off, `GLIMMER_SM89_ATTN` on, and `GLIMMER_SM89_U4` on. Each can be
+overridden with its environment variable or new CLI flag. P2 and the SM89 toggles are
+device-gated (`cc == 890`), `GLIMMER_Q8_ATTN` defaults on only on an active sm_89
+device (off on non-sm89), and `GLIMMER_Q8_W16` is off by default. **Non-sm89 devices
+keep the previous behavior until #10.** `GLIMMER_LONGCTX` and Q4_1 KV remain opt-in;
+all other added toggles (`GLIMMER_U4_S8`, `GLIMMER_OPT2`, `GLIMMER_DFLASH_CONV_Q`,
+draft-tree `SPEC_TREE_GROW` retune, `GLIMMER_MASKFREE_SKIP`, concurrency/S1,
+`GLIMMER_NOTHINK_PARSER`, `LLAMA_Q4U_UNSLOTH`, etc.) remain default off.
 
-- The baseline for these toggles is the current five-patch **patched** stack:
-  `uv run glimmer-turbo-xt --run` with no toggle environment variables set.
+### Runtime CLI flags (LM Studio per-model overrides)
+
+LM Studio 0.4.24+ per-model **"llama.cpp argument overrides"** pass llama-server CLI
+flags, not environment variables. `glimmer-runtime-flags.patch` adds these flags to
+`common/arg.cpp`, so `llama-server`, `llama-cli` and `llama-perplexity` accept them.
+They map to the same runtime toggles as the `GLIMMER_*` environment variables; an
+explicit flag overwrites any preexisting environment value, and environment variables
+remain an app-wide fallback. CLI flags accept words (`auto`, `on`, `off`, `N`); direct
+environment variables accept numeric `0`/`1` (and `auto` where supported), not `on`/`off`.
+CLI flags and process environment variables apply per llama-server process before
+model/context initialization and are intended for one server process per model (LM Studio
+launches one per model); in-process repeated parsing, preset maps, and static caching are
+not supported.
+
+| CLI flag | Values | Runtime toggle mapping |
+|---|---|---|
+| `--glimmer-u4-p2` | `<auto\|on\|off\|N>` | `auto`/`on` -> `GLIMMER_U4_P2=auto`; `off` -> `0`; positive decimal `N` -> `N` (strict: signed/leading-zero/suffixed/invalid rejected) |
+| `--glimmer-q8-attn` | `<auto\|on\|off>` | `auto` -> `auto` (enables on active sm_89 or with Q4_1 KV); `on` -> `1`; `off` -> `0` for `GLIMMER_Q8_ATTN` |
+| `--glimmer-q8-w16` | `<on\|off>` | `on` -> `1`; `off` -> `0` for `GLIMMER_Q8_W16` |
+| `--glimmer-sm89-u4` | `<auto\|on\|off>` | `auto` -> `auto`; `on` -> `1`; `off` -> `0` for `GLIMMER_SM89_U4` (device gating still applies) |
+| `--glimmer-sm89-attn` | `<on\|off>` | `on` -> `1`; `off` -> `0` for `GLIMMER_SM89_ATTN` |
+| `--glimmer-longctx` | `<on\|off>` | `on` -> `1`; `off` -> `0` for `GLIMMER_LONGCTX` |
+| `--glimmer-kv-mode` | `<default\|longctx>` | `longctx` sets `GLIMMER_LONGCTX=1` and the cache params to Q4_1 global / Q8_0 SWA; `default` sets `GLIMMER_LONGCTX=0` and leaves other cache params unchanged; explicit later `-ctk`/`-ctv`/`-ctks`/`-ctvs` flags can override |
+
+`--glimmer-kv-mode longctx` is the single VRAM-mode flag for LM Studio;
+it requires the patched server (stock rejects it). There is no per-model environment-variable
+mechanism in LM Studio: use LM Studio's per-model `overrideParameters` JSON for these
+key/value pairs, and use environment variables only as an app-wide fallback:
+
+```json
+{
+  "overrideParameters": {
+    "--glimmer-kv-mode": "longctx",
+    "--glimmer-u4-p2": "auto"
+  }
+}
+```
+
+Stock caveats and A/B notes:
+
+- `uv run glimmer-turbo-xt --run` now gets the tuned sm_89 defaults above. The A/B
+  baseline is obtained by explicitly opting out (for example
+  `-- --glimmer-u4-p2 off --glimmer-q8-attn off --glimmer-q8-w16 off --glimmer-sm89-attn off --glimmer-sm89-u4 off`).
 - `--stock` builds stock llama.cpp and **does not accept** patched-only flags
   (`-ctks`/`-ctvs`, `--spec-tree-n`/`--spec-tree-grow`, `--spec-draft-n-parallel`,
-  `--spec-busy-max`); with `--stock` pass only flags that stock llama.cpp supports.
+  `--spec-busy-max`, and all `--glimmer-*` flags including `--glimmer-kv-mode`);
+  with `--stock` pass only flags that stock llama.cpp supports.
 - The Windows mmap/WorkingSet piece (#9), the Linux `O_DIRECT` loader
   (`glimmer-dio-q4u.patch`), and the ported long-context draft-tree history
   shortcut (removed; the baseline full-prefix history compare is kept) are not
   included in this stack.
+- `glimmer-turbo-xt` CLI/config defaults and the default `SPEC_TREE_GROW` are
+  unchanged.
 
 | Primary toggle (default) | What it enables | Secondary toggles / notes |
 |---|---|---|
-| `GLIMMER_SM89_U4=1` (off) | Sm_89 tuned `u4_select` schedules and `ld.global.cs` evict-first weight loads for **small-column (`ncol <= 32`) Q4_U paths only**; prefill/large-column paths are unaffected (use `GLIMMER_U4_S8`/`GLIMMER_U4_P2` instead). Only active on an sm_89 active device (other devices fall back); schedules target RTX 4090, and other Ada devices may not benefit. | `GLIMMER_U4_CS=0` disables `.cs` in all tuned branches (ncg 2/3/4); `GLIMMER_U4_SWIGLU`/`GLIMMER_U4_LORA`/`GLIMMER_U4_SMALL` default `4`/`2`/`2` (unrecognized numeric values use the branch's `default` schedule; negative `GLIMMER_U4_LORA` falls back to `2` on ncg 2 and `3` on ncg 4) |
-| `GLIMMER_SM89_ATTN=1` (off) | Dynamic attention chunks scaled from the **actual SM count of the active sm_89 device** (other devices keep baseline chunking) | `GLIMMER_SM86_CHUNKS=0` bypasses the W=16 chunk schedule and uses the generic lane formula (still device-SM-scaled when `GLIMMER_SM89_ATTN=1`; only relevant when Q8 attention W=16 is active, not on the baseline W=4 path); `GLIMMER_SM86_PREFILL_CHUNKS=N`; `GLIMMER_S1_CHUNKS=N`, `GLIMMER_S1_TARGET=N` |
-| `SPEC_TREE_GROW=0.01,0.03,0.06` (existing env; default unchanged) | 4090-retuned draft-tree growth; no patch needed | Current runner default remains `0.01,0.5,0.8,0.1` until measured |
-| `GLIMMER_LONGCTX=1` (off) | Hybrid SWA/global KV cache types (`-ctks`/`-ctvs`), multi-sequence compact masks (also enabled by `GLIMMER_CONCURRENCY=1`), and opt-in Q4_1 KV cache support (Q4_1 requires `GLIMMER_LONGCTX=1` or `GLIMMER_CONCURRENCY=1`; an explicit `-ctk/-ctv q4_1` without either keeps the previous Q8_0-only baseline behavior) | `GLIMMER_Q8_ATTN=1` (or `auto`, which follows Q4_1 KV) enables blockwise Q8 attention; `GLIMMER_Q8_W16=0` disables W=16; `GLIMMER_Q8_W16_MIN_ROWS=N`; `GLIMMER_W16_DBUF=1`; `GLIMMER_MASKFREE_SKIP=1`/`auto` skips fully masked batches; `GLIMMER_S1_ATTN=1` enables S1 sparse decode (also needs Q8 attention + skip + `>=4` sequences); `GLIMMER_S1_BATCH=16\|32` |
+| `GLIMMER_U4_P2` (default `auto` on active sm_89; off on non-sm89) | **Lossy** opt-3 sm_89 W4A8 S8-LOP3 big-tile prefill for Q4_U activations; measured default uses `ncol > 64` (threshold 65). Strict decimal parse: unset/empty -> `auto` (65); `0`/leading-zero/signed/suffixed/nonnumeric/invalid -> off; `auto`/`1` -> 65; `2` -> 64; integer >2 -> explicit min cols. Only active on an sm_89 active device (bounds-checked active `ctx.device`). | `--glimmer-u4-p2`; `GLIMMER_U4_P2_CHAIN=0` disables the fused ffn-down chain; explicit `GLIMMER_U4_P2=0` or `--glimmer-u4-p2 off` disables |
+| `GLIMMER_SM89_U4` (default on active sm_89; explicit `0` disables; off on non-sm89) | Sm_89 tuned `u4_select` schedules and `ld.global.cs` evict-first weight loads for **small-column (`ncol <= 32`) Q4_U paths only**; prefill/large-column paths are unaffected. Only active on an sm_89 active device (other devices fall back); schedules target RTX 4090. | `--glimmer-sm89-u4`; `GLIMMER_U4_CS=0` disables `.cs` in all tuned branches (ncg 2/3/4); `GLIMMER_U4_SWIGLU`/`GLIMMER_U4_LORA`/`GLIMMER_U4_SMALL` default `4`/`2`/`2` (unrecognized numeric values use the branch's `default` schedule; negative `GLIMMER_U4_LORA` falls back to `2` on ncg 2 and `3` on ncg 4) |
+| `GLIMMER_SM89_ATTN` (default on active sm_89; explicit `0` disables; non-sm89 baseline) | Dynamic attention chunks scaled from the **actual SM count of the active sm_89 device** (non-sm89 `device_nsm=0` keeps baseline 82-SM chunking) | `--glimmer-sm89-attn`; `GLIMMER_SM86_CHUNKS=0` bypasses the W=16 chunk schedule and uses the generic lane formula (still device-SM-scaled when `GLIMMER_SM89_ATTN` is on; only relevant when Q8 attention W=16 is active); `GLIMMER_SM86_PREFILL_CHUNKS=N`; `GLIMMER_S1_CHUNKS=N`, `GLIMMER_S1_TARGET=N` (unset uses the device-based default; explicit `0` yields 1 chunk) |
+| `GLIMMER_Q8_ATTN` (default on active sm_89; off on non-sm89; explicit `0` disables) | Blockwise Q8 attention for Q8_0/Q4_1 KV caches; default is device-gated to an active sm_89 device. `auto` enables on active sm_89 or with Q4_1 KV; explicit `1`/nonzero enables on any device. | `--glimmer-q8-attn`; S1 and mask-free skip still require their own opt-in |
+| `GLIMMER_Q8_W16` (default off; explicit nonzero enables) | Q8 blockwise W=16 decode schedule (unmeasured/losing candidate on the measured stack) | `--glimmer-q8-w16`; `GLIMMER_Q8_W16_MIN_ROWS=N`; `GLIMMER_W16_DBUF=1`. W=16 requires Q8 attention to be active |
+| `GLIMMER_LONGCTX=1` (off) | Hybrid SWA/global KV cache types (`-ctks`/`-ctvs`), multi-sequence compact masks (also enabled by `GLIMMER_CONCURRENCY=1`), and opt-in Q4_1 KV cache support (Q4_1 requires `GLIMMER_LONGCTX=1` or `GLIMMER_CONCURRENCY=1`; an explicit `-ctk/-ctv q4_1` without either keeps the previous Q8_0-only baseline behavior) | `--glimmer-longctx`; `--glimmer-kv-mode longctx` sets `GLIMMER_LONGCTX=1` plus Q4_1 global / Q8_0 SWA cache types; `GLIMMER_MASKFREE_SKIP=1`/`auto` skips fully masked batches; `GLIMMER_S1_ATTN=1` enables S1 sparse decode (also needs Q8 attention + skip + `>=4` sequences); `GLIMMER_S1_BATCH=16\|32` |
+| `SPEC_TREE_GROW=0.01,0.03,0.06` (unmeasured retune candidate; not default) | 4090-retuned draft-tree growth; no patch needed | Current runner default remains `0.01,0.5,0.8,0.1` |
 | `GLIMMER_CONCURRENCY=1` (off) | Multi-slot speculative concurrency: draft slot cap, busy cutoff, draft sync/invalidation, single-sequence tree guards, prompt-cache atomicity, larger top-k row limit | `--spec-draft-n-parallel N` (`GLIMMER_DRAFT_NP`), `--spec-busy-max N` (`GLIMMER_SPEC_BUSY_MAX`) take effect only when `GLIMMER_CONCURRENCY=1`. When the busy limit is exceeded, a synced generating slot skipped from drafting loses its draft KV/state and does not resume speculation until a new prompt; pending drafts still verify. |
 | `GLIMMER_NOTHINK_PARSER=1` (off) | Muse parser uses the user-recipient generation prompt only when the rendered prompt already ends with `<\|start\|>assistant to=user<\|message\|>`; the default Muse jinja template may not exercise this path | Default off preserves baseline parser behavior |
 | `GLIMMER_OPT2=1` (off) | Opt-2 bundle without lossy weight/activation quantization: DFlash2 conv+norm fusion up to 64 rows (standalone BF16 matmul/norm remains <=16), partial LM-head up to 64 tokens (approximate draft-logits path; target verification remains exact), KV pad heuristic, graph-slot reuse, CUDA graph eviction 10s -> 600s | Overrides below require `GLIMMER_OPT2=1`: `GLIMMER_DFLASH_NORM_ROWS` (16..64, invalid/empty -> 64; without OPT2 baseline 16; DFlash2 conv+norm fusion path only, standalone BF16 matmul/norm remains <=16), `GLIMMER_DFLASH_PARTIAL_MAX` (strict parse, clamped 0..64; invalid/empty -> 64; 0 disables; without OPT2 baseline 16 and override ignored), `GLIMMER_KV_PAD` (with OPT2 on: empty/invalid -> heuristic; <=0 -> off/baseline; 1..255 -> heuristic; 256..65536 -> fixed padding rounded up; >65536 clamped to 65536 then rounded; without OPT2 ignored), `GGML_CUDA_GRAPH_EVICT_SEC` (5..86400 seconds, invalid -> 600; without OPT2 baseline 10s and override ignored) |
 | `GLIMMER_DFLASH_CONV_Q=q8_0` (off) | **Lossy** BF16 `conv_proj` load-time quantization (`q8_0`/`q8`, or `q4u`/`q4`; default off keeps BF16). Explicit opt-in; accuracy caveat. | Invalid/empty/`0`/`bf16`/`off` keeps BF16 |
 | `GLIMMER_U4_S8=1` (off) | **Lossy** IMMA S8 prefill for Q4_U activations (strict parse): unset/`0`/invalid -> off; `1`/`auto` -> cols >=64; `2` -> cols >=32; `3` -> cols >=16 | `GLIMMER_U4_S8_NCG=4\|8` (exact values; `0`/empty/`auto`/invalid -> auto/8); `GLIMMER_U4_NCG8=1`/`auto`/`2` opts into the retuned NCG8 schedule (exact values; `0`/unset/invalid -> off) |
-| `GLIMMER_U4_P2=1` (off) | **Lossy** opt-3 sm_89 W4A8 S8-LOP3 big-tile prefill (strict parse): unset/`0`/leading-zero/signed/suffixed/nonnumeric/invalid -> off; `1`/`auto` -> cols >64; `2` -> cols >=64; integer >2 -> explicit min cols. Only active on an sm_89 active device (bounds-checked active `ctx.device`); non-sm89 wakes fall back to baseline paths. | `GLIMMER_U4_P2_CHAIN=0` disables the fused ffn-down chain |
+| `GLIMMER_U4_P2=1` (see default row above) | Explicit opt-in value for the same opt-3 prefill path; on active sm_89 the default is already `auto` (>64 cols). | `GLIMMER_U4_P2_CHAIN=0` disables the fused ffn-down chain |
 | `LLAMA_Q4U_UNSLOTH=1` (off) | Q4_U load support for uniform Q4_K blocks with `sc != 1` (non-Meta GGUFs such as Unsloth UD-Q4_K_XL / DFlash Q4_K_M) | Non-Meta GGUF only: no effect on the pinned Meta INT4 model; leave unset for evaluation |
+
+### Measured RTX 4090 results (locally measured, unverified)
+
+These results were measured locally on evaluation build `a293a6f` with the toggle stack
+`GLIMMER_U4_P2=1 GLIMMER_Q8_ATTN=1 GLIMMER_Q8_W16=0 GLIMMER_SM89_ATTN=1 GLIMMER_SM89_U4=1`
+(`baseline` is the same build with those toggles off; `final-stack-longctx` adds
+`GLIMMER_LONGCTX=1` with Q4_1 global / Q8_0 SWA KV cache). Raw JSON remains untracked
+in `bench/results/`. Hardware and toolchain are the same as the README RTX 4090 baseline:
+Windows 11, RTX 4090 24,564 MiB, driver 621.47, CUDA 13.5, MSVC 19.52; llama.cpp
+`e922afc6`, upstream glimmer `d5837e4`.
+
+| Performance metric | baseline | final-stack | final-stack-longctx |
+|---|---:|---:|---:|
+| prefill 32k (tok/s) | 4183 | 5804 | 5807 |
+| prefill 128k (tok/s) | 3365 | 4452 | 4452 |
+| prefill 262k (tok/s) | 2651 | 3377 | 3365 |
+| all prompt tok/s | 2921 | 3774 | 3765 |
+| total ms/step | 21.68 | 20.52 | 20.57 |
+| VRAM (MiB) | 20186 | 19938 | 19344 |
+| decode total tok/s | 220 | 217 | 220 |
+| acceptance (%) | 29.7 | 27.8 | 28.5 |
+
+Prefill improves +29% total and ms/step improves -5.3% on the final stack; decode total
+tok/s and acceptance vary with acceptance/token-stream noise. The long-context mode
+keeps essentially the same performance at 19344 MiB VRAM.
+
+Accuracy PPL (same repository corpus, `-fa` on, `-ctk/-ctv q8_0` unless longctx uses
+Q4_1 global / Q8_0 SWA; local `llama-perplexity` target):
+
+| context | baseline | final-stack | final-stack-longctx |
+|---:|---:|---:|---:|
+| 512 | 3.0561 +/- 0.10166 | 3.0602 +/- 0.10192 | - |
+| 4096 | 2.7155 +/- 0.04632 | 2.7177 +/- 0.04638 | 2.7194 +/- 0.04641 |
+| 16384 | 3.5856 +/- 0.06848 | 3.5866 +/- 0.06850 | 3.5860 +/- 0.06852 |
+
+Differences are within standard error; PPL does not exercise draft/server paths.
 
 S1 limitations: `GLIMMER_S1_ATTN=1` uses process-global `__device__` scratch and is
 only safe with a single serialized CUDA context/stream (do not combine with
@@ -393,40 +484,34 @@ concurrent CUDA contexts/streams). It requires at least 4 concurrent sequences
 prep cache is thread-local and invalidated when the graph changes or node order
 moves backward.
 
-Suggested RTX 4090 A/B runs from one source build (prefix env vars before the same
-`uv run glimmer-turbo-xt --run` command):
+Suggested RTX 4090 runs from one source build:
 
 ```bash
-# baseline for the toggles: current five-patch patched stack (no toggle env)
+# default tuned run on active sm_89 (U4_P2 auto, Q8_ATTN on, Q8_W16 off, SM89_ATTN on, SM89_U4 on)
 uv run glimmer-turbo-xt --run
+
+# opt out of the tuned defaults (A/B baseline) with flags or env vars
+uv run glimmer-turbo-xt --run -- --glimmer-u4-p2 off --glimmer-q8-attn off --glimmer-q8-w16 off --glimmer-sm89-attn off --glimmer-sm89-u4 off
+GLIMMER_U4_P2=0 GLIMMER_Q8_ATTN=0 GLIMMER_Q8_W16=0 GLIMMER_SM89_ATTN=0 GLIMMER_SM89_U4=0 uv run glimmer-turbo-xt --run
 
 # stock llama.cpp comparison (do NOT pass patched-only flags with --stock)
 uv run glimmer-turbo-xt --stock --run
 
-# sm_89 kernels and chunking (run separately to isolate)
-GLIMMER_SM89_U4=1 uv run glimmer-turbo-xt --run
-GLIMMER_SM89_ATTN=1 uv run glimmer-turbo-xt --run
-GLIMMER_SM89_U4=1 GLIMMER_SM89_ATTN=1 uv run glimmer-turbo-xt --run
-GLIMMER_SM89_U4=1 GLIMMER_U4_CS=0 uv run glimmer-turbo-xt --run
+# VRAM long-context mode (patched build only): single flag, or equivalent env/cache flags
+uv run glimmer-turbo-xt --run -- --glimmer-kv-mode longctx
+GLIMMER_LONGCTX=1 uv run glimmer-turbo-xt --run -- -ctk q4_1 -ctv q4_1 -ctks q8_0 -ctvs q8_0
 
-# draft-tree retune (no rebuild)
-SPEC_TREE_GROW=0.01,0.03,0.06 uv run glimmer-turbo-xt --run
-
-# long context / Q8 attention / sparse decode
-GLIMMER_LONGCTX=1 GLIMMER_Q8_ATTN=1 GLIMMER_MASKFREE_SKIP=1 uv run glimmer-turbo-xt --run
-GLIMMER_LONGCTX=1 GLIMMER_Q8_ATTN=1 GLIMMER_MASKFREE_SKIP=1 uv run glimmer-turbo-xt --run -- -ctk q4_1 -ctv q4_1 -ctks q8_0 -ctvs q8_0
-# S1 requires >=4 concurrent sequences; single CUDA context/stream only
-GLIMMER_LONGCTX=1 GLIMMER_Q8_ATTN=1 GLIMMER_MASKFREE_SKIP=1 GLIMMER_S1_ATTN=1 uv run glimmer-turbo-xt --run -- -np 4 --kv-unified
-
-# 2-way concurrency (unified KV; patched-only flags below require GLIMMER_CONCURRENCY=1)
-GLIMMER_CONCURRENCY=1 uv run glimmer-turbo-xt --run -- -np 2 --kv-unified --spec-draft-n-parallel 2 --spec-busy-max 2
-
-# prefill / opt-2 / parser / lossy candidates
+# unmeasured / losing candidates remain opt-in
 GLIMMER_U4_S8=1 uv run glimmer-turbo-xt --run
-GLIMMER_U4_P2=1 uv run glimmer-turbo-xt --run
 GLIMMER_OPT2=1 uv run glimmer-turbo-xt --run
 GLIMMER_OPT2=1 GLIMMER_DFLASH_CONV_Q=q8_0 uv run glimmer-turbo-xt --run
 GLIMMER_NOTHINK_PARSER=1 uv run glimmer-turbo-xt --run
+SPEC_TREE_GROW=0.01,0.03,0.06 uv run glimmer-turbo-xt --run
+GLIMMER_Q8_W16=1 uv run glimmer-turbo-xt --run
+GLIMMER_MASKFREE_SKIP=1 uv run glimmer-turbo-xt --run
+GLIMMER_CONCURRENCY=1 uv run glimmer-turbo-xt --run -- -np 2 --kv-unified --spec-draft-n-parallel 2 --spec-busy-max 2
+# S1 requires >=4 concurrent sequences; single CUDA context/stream only
+GLIMMER_LONGCTX=1 GLIMMER_MASKFREE_SKIP=1 GLIMMER_S1_ATTN=1 uv run glimmer-turbo-xt --run -- -np 4 --kv-unified
 ```
 
 ## OpenCode configuration
