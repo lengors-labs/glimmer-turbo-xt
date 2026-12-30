@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -16,17 +17,55 @@ from glimmer_turbo_xt.patches import verify_patch_series
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 NEW_PATCH = "patches/glimmer-turbo/glimmer-spec-tree-args.patch"
+SM89_PATCHES = [
+    "patches/sm89/glimmer-v030-longctx.patch",
+    "patches/sm89/glimmer-nothink-parser.patch",
+    "patches/sm89/glimmer-v040-1m-concurrency-sm86.patch",
+    "patches/sm89/glimmer-v041-compact-mask-guards.patch",
+    "patches/sm89/glimmer-sm89-4090.patch",
+    "patches/sm89/glimmer-opt2-4090.patch",
+    "patches/sm89/glimmer-q4u-unsloth.patch",
+    "patches/sm89/glimmer-opt3-prefill-4090.patch",
+]
 EXPECTED_PATCHES = [
     "patches/glimmer-turbo/glimmer-turbo.patch",
     "patches/glimmer-turbo/glimmer-w8-attn.patch",
     "patches/glimmer-turbo/glimmer-mask-free-attn.patch",
     "patches/glimmer-turbo/glimmer-chat-cache.patch",
     NEW_PATCH,
+    *SM89_PATCHES,
 ]
 PINNED_LLAMA_CPP_COMMIT = "e922afc6eaafefa3aafe1ef5a806643171b46841"
 UPSTREAM_REPOSITORY = "https://github.com/NevermindNilas/glimmer-turbo"
 UPSTREAM_COMMIT = "d5837e4df34aa265ec292a3c0cb5f7c82d5e4c98"
 LOCAL_REPOSITORY = "https://github.com/lengors-labs/glimmer-turbo-xt"
+APATHETIC_REPOSITORY = "https://github.com/ApatheticMioz/glimmer-turbo-win"
+APATHETIC_V030_COMMIT = "385d64bfa4605c51ccf90bac3214314465fc6e7e"
+APATHETIC_NOTHINK_COMMIT = "fa8c71fd54c5833b0afe13af3a20e5df98ae17fc"
+APATHETIC_V040_COMMIT = "59f69ad84397816b1b932f7d756305080c5b4f1f"
+APATHETIC_V041_COMMIT = "b26003c4924ec573f81baf79c0a346ebad95e20d"
+SHAN_MX_REPOSITORY = "https://github.com/shan-mx/glimmer-turbo-4090"
+SHAN_MX_SM89_INTRO_COMMIT = "92334ba8514120624969b58f644aea8389cd9213"
+SHAN_MX_SM89_COMMIT = "2f07608d776947fb14ed6dfea3a62c715f2f37ad"
+SHAN_MX_OPT2_COMMIT = "8aec2b6576c722cf3105211bb72829ca58b9a14c"
+SHAN_MX_Q4U_COMMIT = "7ffd54a96d6b1e6b7e730c85d6fe561ef0d517a0"
+SHAN_MX_HEAD_COMMIT = "77aa2ca757e5f76edbc91a015b326fbed3ae46d0"
+SM89_PATCH_ORIGINS = {
+    "patches/sm89/glimmer-v030-longctx.patch": (APATHETIC_REPOSITORY, APATHETIC_V030_COMMIT),
+    "patches/sm89/glimmer-nothink-parser.patch": (APATHETIC_REPOSITORY, APATHETIC_NOTHINK_COMMIT),
+    "patches/sm89/glimmer-v040-1m-concurrency-sm86.patch": (
+        APATHETIC_REPOSITORY,
+        APATHETIC_V040_COMMIT,
+    ),
+    "patches/sm89/glimmer-v041-compact-mask-guards.patch": (
+        APATHETIC_REPOSITORY,
+        APATHETIC_V041_COMMIT,
+    ),
+    "patches/sm89/glimmer-sm89-4090.patch": (SHAN_MX_REPOSITORY, SHAN_MX_SM89_COMMIT),
+    "patches/sm89/glimmer-opt2-4090.patch": (SHAN_MX_REPOSITORY, SHAN_MX_OPT2_COMMIT),
+    "patches/sm89/glimmer-q4u-unsloth.patch": (SHAN_MX_REPOSITORY, SHAN_MX_Q4U_COMMIT),
+    "patches/sm89/glimmer-opt3-prefill-4090.patch": (SHAN_MX_REPOSITORY, SHAN_MX_HEAD_COMMIT),
+}
 
 
 def test_patch_series_includes_verified_spec_tree_args_patch() -> None:
@@ -87,6 +126,10 @@ def test_every_patch_file_matches_manifest_hash_and_origin() -> None:
         if entry.path == NEW_PATCH:
             assert entry.origin.repository == LOCAL_REPOSITORY
             assert entry.origin.commit is None
+        elif entry.path in SM89_PATCH_ORIGINS:
+            expected_repository, expected_commit = SM89_PATCH_ORIGINS[entry.path]
+            assert entry.origin.repository == expected_repository
+            assert entry.origin.commit == expected_commit
         else:
             assert entry.origin.repository == raw_versions["glimmer_turbo"]["repository"]
             assert entry.origin.commit == raw_versions["glimmer_turbo"]["commit"]
@@ -104,6 +147,447 @@ def test_no_extra_patch_files_are_left_unreferenced() -> None:
     }
 
     assert discovered == referenced
+
+
+def test_sm89_evaluation_patches_are_appended_in_order_with_origins() -> None:
+    series = load_patch_series(REPO_ROOT)
+    entries = {entry.path: entry for entry in series.patches}
+
+    assert [entry.path for entry in series.patches][-len(SM89_PATCHES) :] == SM89_PATCHES
+    for path in SM89_PATCHES:
+        entry = entries[path]
+        assert entry.purpose is not None
+        assert entry.purpose.strip()
+        assert entry.origin is not None
+        expected_repository, expected_commit = SM89_PATCH_ORIGINS[path]
+        assert entry.origin.repository == expected_repository
+        assert entry.origin.commit == expected_commit
+        assert entry.sha256 == sha256_file(REPO_ROOT / path)
+
+
+def _added_text(*paths: str) -> str:
+    chunks: list[str] = []
+    for path in paths:
+        chunks.extend(
+            line[1:]
+            for line in (REPO_ROOT / path).read_text(encoding="utf-8").splitlines()
+            if line.startswith("+") and not line.startswith("+++")
+        )
+    return "\n".join(chunks)
+
+
+def _squash(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _added_code(*paths: str) -> str:
+    """Added lines with // comments stripped and whitespace squashed."""
+    chunks: list[str] = []
+    for path in paths:
+        chunks.extend(
+            line[1:].split("//", 1)[0]
+            for line in (REPO_ROOT / path).read_text(encoding="utf-8").splitlines()
+            if line.startswith("+") and not line.startswith("+++")
+        )
+    return _squash(" ".join(chunks))
+
+
+def _slice(text: str, start: str, end: str) -> str:
+    begin = text.index(start)
+    return text[begin : text.index(end, begin)]
+
+
+def test_sm89_evaluation_patches_declare_default_off_runtime_toggles() -> None:
+    patch_text = "\n".join((REPO_ROOT / path).read_text(encoding="utf-8") for path in SM89_PATCHES)
+    expected_toggles = {
+        "GLIMMER_LONGCTX",
+        "GLIMMER_Q8_ATTN",
+        "GLIMMER_Q8_W16",
+        "GLIMMER_MASKFREE_SKIP",
+        "GLIMMER_S1_ATTN",
+        "GLIMMER_NOTHINK_PARSER",
+        "GLIMMER_CONCURRENCY",
+        "GLIMMER_SM89_U4",
+        "GLIMMER_SM89_ATTN",
+        "GLIMMER_U4_CS",
+        "GLIMMER_U4_SWIGLU",
+        "GLIMMER_U4_LORA",
+        "GLIMMER_U4_SMALL",
+        "GLIMMER_OPT2",
+        "GLIMMER_DFLASH_CONV_Q",
+        "GLIMMER_DFLASH_NORM_ROWS",
+        "GLIMMER_DFLASH_PARTIAL_MAX",
+        "GLIMMER_KV_PAD",
+        "GGML_CUDA_GRAPH_EVICT_SEC",
+        "GLIMMER_U4_S8",
+        "GLIMMER_U4_P2",
+        "LLAMA_Q4U_UNSLOTH",
+    }
+    missing = sorted(toggle for toggle in expected_toggles if toggle not in patch_text)
+    assert not missing
+
+
+def test_sm89_selector_checks_active_device_and_cs_toggle_covers_all_branches() -> None:
+    code = _added_code("patches/sm89/glimmer-sm89-4090.patch")
+    raw = _squash(_added_text("patches/sm89/glimmer-sm89-4090.patch"))
+
+    sm89 = _slice(code, "static bool u4_sm89_enabled", "static u4_kernel<3> u4_select_sm89_p3")
+    assert 'getenv("GLIMMER_SM89_U4")' in sm89
+    # unset/empty defaults to off; "auto" only opts in on an active sm_89 device
+    assert "if (e == nullptr || !e[0]) { return 0; }" in sm89
+    assert "return atoi(e) != 0 ? 1 : 0;" in sm89
+    assert "if (device < 0 || device >= info.device_count) { return false; }" in sm89
+    assert "return dev.cc == GGML_CUDA_CC_ADA_LOVELACE && dev.nsm > 0;" in sm89
+
+    selector = _slice(
+        code,
+        "static u4_kernel<3> u4_select_sm89_p3",
+        "static u4_kernel<P> u4_select(const ggml_cuda_u4_plan & plan, const int device)",
+    )
+    assert 'u4_env_int("GLIMMER_U4_LORA", 2)' in selector
+    assert 'u4_env_int("GLIMMER_U4_CS", 1)' in selector
+    assert selector.count("if (use_cs) { switch (c) {") == 7
+    assert selector.count("switch (c) {") == 14
+    kernels = re.findall(r"u4_get_kernel<([^>]*)>\(\)", selector)
+    assert len(kernels) == 68
+    cs_kernels = [
+        tuple(arg.strip() for arg in args.split(","))
+        for args in kernels
+        if len(args.split(",")) == 10
+    ]
+    non_cs_kernels = [
+        tuple(arg.strip() for arg in args.split(","))
+        for args in kernels
+        if len(args.split(",")) != 10
+    ]
+    assert len(cs_kernels) == 34
+    assert len(non_cs_kernels) == 34
+    assert all(args[-2:] == ("false", "true") for args in cs_kernels)
+    assert all(len(args) in (8, 9) for args in non_cs_kernels)
+    assert (
+        "GLIMMER_U4_CS=0 selects the matching non-.cs schedule in every branch (ncg==2,3,4)" in raw
+    )
+    assert "GLIMMER_SM89_U4=1 on an sm_89 device" in raw
+    assert "if (u4_sm89_enabled(device) && plan.ncol <= 32)" in code
+    assert (
+        "return u4_select_sm89_p3(plan.ncol, plan.swiglu, plan.lora_a != nullptr, total_tiles);"
+        in code
+    )
+    assert "device_info.cc == GGML_CUDA_CC_ADA_LOVELACE ? device_info.nsm : 0" in code
+    assert (
+        "so_attn_chunks(const int n_rows, const int n_batches, const int attn_w, "
+        "const int device_nsm = 0)"
+    ) in code
+    assert "so_s1_chunks(const int n_rows, const int n_batches, const int device_nsm = 0)" in code
+    assert "so_attn_chunks(n_rows, n_batches, attn_w, device_nsm)" in code
+    assert "so_s1_chunks(n_rows, n_batches, device_nsm)" in code
+    assert code.count("so_attn_chunks(") == 2
+    assert code.count("so_s1_chunks(") == 2
+
+
+def test_sm89_longctx_and_v040_gate_q4_1_and_opt_in_features() -> None:
+    longctx = _added_code("patches/sm89/glimmer-v030-longctx.patch")
+    raw_longctx = (REPO_ROOT / "patches/sm89/glimmer-v030-longctx.patch").read_text(
+        encoding="utf-8"
+    )
+    v040 = _added_code("patches/sm89/glimmer-v040-1m-concurrency-sm86.patch")
+    raw_v040 = _squash(_added_text("patches/sm89/glimmer-v040-1m-concurrency-sm86.patch"))
+    v041 = _added_code("patches/sm89/glimmer-v041-compact-mask-guards.patch")
+    v041_raw = (REPO_ROOT / "patches/sm89/glimmer-v041-compact-mask-guards.patch").read_text(
+        encoding="utf-8"
+    )
+
+    # The long-context port must not reintroduce the removed draft-tree history shortcut.
+    assert "common/spec-tree.cpp" not in raw_longctx
+    assert "set_history" not in raw_longctx
+
+    q8 = _slice(longctx, "static bool so_q8_attn_enabled", "static bool so_q4_1_enabled")
+    assert 'getenv("GLIMMER_Q8_ATTN")' in q8
+    assert "return false;" in q8
+
+    so_q4 = _slice(longctx, "static bool so_q4_1_enabled", "ggml_type type_k, type_v;")
+    assert 'getenv("GLIMMER_LONGCTX")' in so_q4
+    assert 'getenv("GLIMMER_CONCURRENCY")' in so_q4
+    assert "q4 && !so_q4_1_enabled()" in longctx
+    assert longctx.count("q4 && !so_q4_1_enabled()") == 2
+
+    q4_kv = _slice(longctx, "static bool glimmer_q4_1_enabled", "(type_k() == GGML_TYPE_Q8_0")
+    assert 'getenv("GLIMMER_LONGCTX")' in q4_kv
+    assert 'getenv("GLIMMER_CONCURRENCY")' in q4_kv
+    assert (
+        "type_k() == GGML_TYPE_Q8_0 || (glimmer_q4_1_enabled() && type_k() == GGML_TYPE_Q4_1)"
+    ) in longctx
+    assert (
+        "type_v() == GGML_TYPE_Q8_0 || (glimmer_q4_1_enabled() && type_v() == GGML_TYPE_Q4_1)"
+    ) in longctx
+
+    # v0.4.1 compact-mask guard: non-empty GPU layers, device-resident KV, and gated Q4_1 only.
+    assert "if (layers.empty()) { return false; }" in v041
+    assert "ggml_backend_buffer_is_host(layer.k->buffer)" in v041_raw
+    assert "ggml_backend_buffer_is_host(layer.v->buffer)" in v041_raw
+    assert "const bool q4_1_allowed = glimmer_q4_1_enabled();" in v041
+    assert "q4_1_allowed && layer.k->type == GGML_TYPE_Q4_1" in v041
+    assert "q4_1_allowed && layer.v->type == GGML_TYPE_Q4_1" in v041
+
+    # v0.4.0 defaults: skip heuristic and S1 attention off, S8 strict parse off by default.
+    skip = _slice(v040, "static int so_maskfree_skip_mode", "static bool so_w16_dbuf_enabled")
+    assert 'getenv("GLIMMER_MASKFREE_SKIP")' in skip
+    assert "return 0;" in skip
+    s1 = _slice(v040, "static bool so_s1_attn_enabled", "static int so_s1_batch")
+    assert 'getenv("GLIMMER_S1_ATTN")' in s1
+    assert "return e != nullptr && atoi(e) != 0;" in s1
+    assert "process-global __device__ scratch" in raw_v040
+    assert "single serialized CUDA context/stream" in raw_v040
+    assert v040.count("static thread_local") >= 3
+    assert "if (cgraph != s1_last_cg || i <= s1_last_i)" in v040
+    assert "s1_prep_done[0] = s1_prep_done[1] = false;" in v040
+
+    s8 = _slice(v040, "static int u4_s8_threshold", "static bool u4_s8_enabled_for")
+    assert 'getenv("GLIMMER_U4_S8")' in s8
+    assert "if (e == nullptr || !e[0]) { return INT_MAX; }" in s8
+    assert 'if (strcmp(e, "1") == 0 || strcmp(e, "auto") == 0) { return 64; }' in s8
+    assert 'if (strcmp(e, "2") == 0) { return 32; }' in s8
+    assert 'if (strcmp(e, "3") == 0) { return 16; }' in s8
+    assert "return INT_MAX; }();" in s8
+    assert "atoi" not in s8
+
+    ncg8 = _slice(v040, "static int u4_ncg8_force", "static int u4_s8_threshold")
+    assert 'getenv("GLIMMER_U4_NCG8")' in ncg8
+    assert 'if (strcmp(e, "auto") == 0 || strcmp(e, "1") == 0) { return 1; }' in ncg8
+    assert 'if (strcmp(e, "2") == 0) { return 2; }' in ncg8
+    assert "return 0; }();" in ncg8
+    assert "atoi" not in ncg8
+
+    s8_ncg = _slice(v040, "static int u4_s8_ncg_pref", "static int u4_s8_ncg(const int ncol)")
+    assert 'getenv("GLIMMER_U4_S8_NCG")' in s8_ncg
+    assert (
+        'if (e == nullptr || !e[0] || strcmp(e, "0") == 0 || strcmp(e, "auto") == 0) { return 0; }'
+        in s8_ncg
+    )
+    assert 'if (strcmp(e, "4") == 0) { return 4; }' in s8_ncg
+    assert 'if (strcmp(e, "8") == 0) { return 8; }' in s8_ncg
+    assert "return 0; }();" in s8_ncg
+    assert "atoi" not in s8_ncg
+
+    assert "loses its draft KV/state" in v040
+    assert "resume speculation until a new prompt" in v040
+    assert "pending drafts still verify" in v040
+
+
+def test_opt2_overrides_are_gated_parsed_strictly_and_clamped() -> None:
+    code = _added_code("patches/sm89/glimmer-opt2-4090.patch")
+    raw = _squash(_added_text("patches/sm89/glimmer-opt2-4090.patch"))
+
+    partial = _slice(code, "static const int64_t partial_max_tokens", "const bool partial =")
+    assert 'getenv("GLIMMER_OPT2")' in partial
+    assert "const bool opt2 = o != nullptr && atoi(o) != 0;" in partial
+    assert "if (!opt2) { return (int64_t) 16; }" in partial
+    assert 'getenv("GLIMMER_DFLASH_PARTIAL_MAX")' in partial
+    assert "if (e == nullptr || !e[0]) { return (int64_t) 64; }" in partial
+    assert "const long v = strtol(e, &end, 10);" in partial
+    assert "if (end == e || *end != '\\0' || errno == ERANGE) { return (int64_t) 64; }" in partial
+    assert "if (v < 0) { return (int64_t) 0; }" in partial
+    assert "if (v > 64) { return (int64_t) 64; }" in partial
+
+    norm = _slice(code, "static const int64_t max_rows", "const ggml_tensor * w = n % 64")
+    assert 'getenv("GLIMMER_OPT2")' in norm
+    assert "if (!opt2) { return (int64_t) 16; }" in norm
+    assert 'getenv("GLIMMER_DFLASH_NORM_ROWS")' in norm
+    assert "if (e == nullptr || !e[0]) { return (int64_t) 64; }" in norm
+    assert "if (v < 16) { return (int64_t) 16; }" in norm
+    assert "if (v > 64) { return (int64_t) 64; }" in norm
+
+    kv_pad = _slice(code, "static uint32_t glimmer_kv_pad", "const uint32_t n_pad = glimmer_kv_pad")
+    assert "static const bool opt2 = glimmer_opt2_enabled();" in kv_pad
+    assert "if (!opt2) {" in kv_pad
+    assert "return (ggml_loopopt() & 16) && used > 4096 ? 512u : 256u;" in kv_pad
+    assert 'getenv("GLIMMER_KV_PAD")' in kv_pad
+    assert "if (e == nullptr || !e[0]) { return 1; }" in kv_pad
+    assert "const long v = strtol(e, &end, 10);" in kv_pad
+    assert "if (v <= 0) { return 0; }" in kv_pad
+    assert "if (v < 256) { return 1; }" in kv_pad
+    assert "if (v > 65536) { return 65536; }" in kv_pad
+    assert "const uint32_t n_pad = glimmer_kv_pad(cells.used_max_p1(), cells.size());" in code
+    assert (
+        "const uint32_t n_pad_cur = glimmer_opt2_enabled() ? "
+        "glimmer_kv_pad(n_max, get_size()) : 256u;"
+    ) in code
+    assert "get_n_kv_rows keeps its fixed 256 padding" in raw
+    assert "DFlash2 fused conv+norm path from <=16 to <=64 rows" in raw
+    assert "standalone BF16 norm/matmul stays <=16" in raw
+    assert "64 with GLIMMER_OPT2=1" in raw
+    assert "quantized conv_proj type" in raw
+
+    evict = _slice(code, "static const int64_t evict_us", "if (!cuda_graphs.empty()")
+    assert 'getenv("GLIMMER_OPT2")' in evict
+    assert "if (!opt2) { return (int64_t) 10 * 1'000'000; }" in evict
+    assert 'getenv("GGML_CUDA_GRAPH_EVICT_SEC")' in evict
+    assert "int64_t sec = 600;" in evict
+    assert "const long v = strtol(e, &end, 10);" in evict
+    assert "if (end != e && *end == '\\0' && errno != ERANGE)" in evict
+    assert "if (v < 5) { sec = 5; }" in evict
+    assert "else if (v > 86400) { sec = 86400; }" in evict
+
+    conv_q = _slice(code, "static ggml_type dflash_conv_quant_type", "const ggml_type conv_qt")
+    assert 'getenv("GLIMMER_DFLASH_CONV_Q")' in conv_q
+    assert (
+        'if (!env || !env[0] || strcmp(env, "0") == 0 || strcmp(env, "bf16") == 0 || '
+        'strcmp(env, "off") == 0) { return GGML_TYPE_BF16; }'
+    ) in conv_q
+    assert "return GGML_TYPE_BF16; }();" in conv_q
+    assert "only honored with opt2 on" in raw.lower()
+
+
+def test_opt3_prefill_paths_guard_active_sm89_device() -> None:
+    code = _added_code("patches/sm89/glimmer-opt3-prefill-4090.patch")
+    raw = _squash(_added_text("patches/sm89/glimmer-opt3-prefill-4090.patch"))
+
+    assert "#include <cerrno>" in code
+    p2 = _slice(code, "static int u4_p2_min_ncol", "static bool u4_p2_chain_enabled")
+    assert 'getenv("GLIMMER_U4_P2")' in p2
+    assert 'if (e == nullptr || !e[0] || strcmp(e, "0") == 0) { return INT_MAX; }' in p2
+    assert 'if (strcmp(e, "auto") == 0 || strcmp(e, "1") == 0) { return 65; }' in p2
+    assert 'if (strcmp(e, "2") == 0) { return 64; }' in p2
+    assert "if (e[0] < '3' || e[0] > '9')" not in p2
+    assert "if (e[0] == '0') { return INT_MAX; }" in p2
+    assert "for (const char * p = e; *p; ++p)" in p2
+    assert "if (*p < '0' || *p > '9') { return INT_MAX; }" in p2
+    assert "const long v = strtol(e, &end, 10);" in p2
+    assert (
+        "if (end == e || *end != '\\0' || errno == ERANGE || v <= 2 || v > INT_MAX) "
+        "{ return INT_MAX; }"
+    ) in p2
+    assert "atoi" not in p2
+    assert "values >2 must be positive decimals with no leading zero" in raw
+    assert "leading-zero, signed, suffixed, nonnumeric and overflowing values stay off" in raw
+
+    guard = _slice(code, "static bool u4_p2_device_ok", "static bool u4_p2_wants")
+    assert "if (device < 0 || device >= info.device_count) { return false; }" in guard
+    assert "return info.devices[device].cc == GGML_CUDA_CC_ADA_LOVELACE;" in guard
+    assert "bool ggml_cuda_u4_p2_wants(const ggml_cuda_u4_plan & plan, const int device)" in code
+    assert "plan.ncol >= u4_p2_min_ncol() && u4_p2_device_ok(device)" in code
+    assert (
+        "static bool u4_p2_wants(const ggml_cuda_u4_plan & plan, "
+        "const ggml_cuda_u4_source * source, const int device)"
+    ) in code
+    assert "return source == nullptr && ggml_cuda_u4_p2_wants(plan, device);" in code
+    assert (
+        "u4_p2_match_ffn_down(const ggml_cgraph * cgraph, "
+        "const ggml_cuda_u4_plan & plan_sw, ggml_cuda_u4_plan & plan_down, const int device)"
+    ) in code
+    assert "ggml_cuda_u4_p2_wants(plan_down, device)" in code
+    assert "u4_p2_match_ffn_down(cgraph, plan, plan_down, ctx.device)" in code
+    assert code.count("u4_p2_wants(plan, source, ctx.device)") == 2
+    assert "const int device)" in code
+    assert "ggml_cuda_u4_p2_wants(plan, device)" in code
+    assert "ggml_cuda_u4_p2_wants(plan, ctx.device)" in code
+    assert "so_plan_weights(cgraph, m.last, m.out, plan, ctx.device)" in code
+
+
+def test_nothink_and_q4u_toggles_are_default_off() -> None:
+    nothink = _added_code("patches/sm89/glimmer-nothink-parser.patch")
+    assert 'getenv("GLIMMER_NOTHINK_PARSER")' in nothink
+    assert (
+        "const bool no_think_enabled = [] { const char * e = "
+        'getenv("GLIMMER_NOTHINK_PARSER"); return e != nullptr && atoi(e) != 0; }();'
+    ) in nothink
+    assert 'no_think_gen = "<|start|>assistant to=user<|message|>"' in nothink
+    assert (
+        "prompt_str.compare(prompt_str.size() - no_think_gen.size(), "
+        "no_think_gen.size(), no_think_gen) == 0"
+    ) in nothink
+
+    q4u = _added_code("patches/sm89/glimmer-q4u-unsloth.patch")
+    helper = _slice(q4u, "static inline bool q4u_unsloth_enabled", "const uint8_t * s = data")
+    assert 'getenv("LLAMA_Q4U_UNSLOTH")' in helper
+    assert "return e != nullptr && atoi(e) != 0;" in helper
+    assert "if (sc != 1 && !q4u_unsloth_enabled()) { ok = false; }" in q4u
+
+
+def test_evaluation_toggle_documentation_and_notice_credit_ported_sources() -> None:
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert "RTX 4090" in readme
+    documented_toggles = {
+        "GLIMMER_SM89_U4",
+        "GLIMMER_SM89_ATTN",
+        "GLIMMER_U4_CS",
+        "GLIMMER_U4_SWIGLU",
+        "GLIMMER_U4_LORA",
+        "GLIMMER_U4_SMALL",
+        "GLIMMER_SM86_CHUNKS",
+        "GLIMMER_SM86_PREFILL_CHUNKS",
+        "GLIMMER_S1_CHUNKS",
+        "GLIMMER_S1_TARGET",
+        "SPEC_TREE_GROW",
+        "GLIMMER_LONGCTX",
+        "GLIMMER_Q8_ATTN",
+        "GLIMMER_Q8_W16",
+        "GLIMMER_Q8_W16_MIN_ROWS",
+        "GLIMMER_W16_DBUF",
+        "GLIMMER_MASKFREE_SKIP",
+        "GLIMMER_S1_ATTN",
+        "GLIMMER_S1_BATCH",
+        "GLIMMER_CONCURRENCY",
+        "GLIMMER_DRAFT_NP",
+        "GLIMMER_SPEC_BUSY_MAX",
+        "GLIMMER_NOTHINK_PARSER",
+        "GLIMMER_OPT2",
+        "GLIMMER_DFLASH_NORM_ROWS",
+        "GLIMMER_DFLASH_PARTIAL_MAX",
+        "GLIMMER_KV_PAD",
+        "GGML_CUDA_GRAPH_EVICT_SEC",
+        "GLIMMER_DFLASH_CONV_Q",
+        "GLIMMER_U4_S8",
+        "GLIMMER_U4_S8_NCG",
+        "GLIMMER_U4_NCG8",
+        "GLIMMER_U4_P2",
+        "GLIMMER_U4_P2_CHAIN",
+        "LLAMA_Q4U_UNSLOTH",
+    }
+    missing_docs = sorted(toggle for toggle in documented_toggles if toggle not in readme)
+    assert not missing_docs
+    for snippet in (
+        "--stock",
+        "patched-only flags",
+        "`--spec-tree-n`/`--spec-tree-grow`",
+        "loses its draft KV/state and does not resume speculation until a new prompt",
+        "DFlash2 conv+norm fusion up to 64 rows (standalone BF16 matmul/norm remains <=16)",
+        "partial LM-head up to 64 tokens (approximate draft-logits path; "
+        "target verification remains exact)",
+        "Opt-2 bundle without lossy weight/activation quantization",
+        "with OPT2 on: empty/invalid -> heuristic; <=0 -> off/baseline; 1..255 -> heuristic; "
+        "256..65536 -> fixed padding rounded up; >65536 clamped to 65536 then rounded; "
+        "without OPT2 ignored",
+        "process-global `__device__` scratch",
+        "single serialized CUDA context/stream",
+        "Only active on an sm_89 active device",
+        "requires `GLIMMER_LONGCTX=1` or `GLIMMER_CONCURRENCY=1`",
+        "Overrides below require `GLIMMER_OPT2=1`",
+        "small-column (`ncol <= 32`)",
+        "removed; the baseline full-prefix history compare is kept",
+    ):
+        assert snippet in readme
+
+    notice = (REPO_ROOT / "NOTICE.md").read_text(encoding="utf-8")
+    assert "shan-mx/glimmer-turbo-4090" in notice
+    assert "ApatheticMioz/glimmer-turbo-win" in notice
+    assert "adapted local ports" in notice
+    for commit in (
+        APATHETIC_V030_COMMIT,
+        APATHETIC_NOTHINK_COMMIT,
+        APATHETIC_V040_COMMIT,
+        APATHETIC_V041_COMMIT,
+        SHAN_MX_SM89_INTRO_COMMIT,
+        SHAN_MX_SM89_COMMIT,
+        SHAN_MX_OPT2_COMMIT,
+        SHAN_MX_Q4U_COMMIT,
+        SHAN_MX_HEAD_COMMIT,
+        UPSTREAM_COMMIT,
+        PINNED_LLAMA_CPP_COMMIT,
+    ):
+        assert commit in notice
+    for path in SM89_PATCHES:
+        assert path in notice
 
 
 def _git_environment() -> dict[str, str]:
