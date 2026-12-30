@@ -10,7 +10,7 @@ you can run yourself. You get the normal llama.cpp server: web UI and OpenAI-com
 
 ## Benchmarks
 
-> **Provenance:** the tables in this section are inherited from upstream
+> **Provenance:** the inherited tables in this section come from upstream
 > [`NevermindNilas/glimmer-turbo`](https://github.com/NevermindNilas/glimmer-turbo) and
 > are author-reported or community-reported, not independently verified in this fork.
 > They were reported on an RTX 3090, Core i7-13700K, CachyOS Linux with CUDA 13.5.
@@ -22,9 +22,56 @@ you can run yourself. You get the normal llama.cpp server: web UI and OpenAI-com
 > commits and patch hashes, and the server's raw timing counters (including `cache_n`)
 > alongside derived speeds in each result JSON file.
 >
-> **RTX 4090 baseline pending:** no RTX 4090 (`sm_89`) results have been measured for
-> this fork yet. See [Run the benchmark](#run-the-benchmark) for the stock-versus-patched
-> workflow that records them.
+> **RTX 4090 baseline:** locally measured by the repository owner on 2026-12-30
+> (3 seeds per context; not independently verified); results are recorded in the
+> RTX 4090 baseline section below. The inherited RTX 3090 tables remain
+> author/community-reported and unverified.
+
+### RTX 4090 baseline — locally measured (2026-12-30)
+
+Locally measured by the repository owner on 2026-12-30 with
+`uv run scripts/bench.py` on Windows 11 (`Windows-11-10.0.26300-SP0`, AMD64); not
+independently verified. Raw result JSON files are untracked and gitignored in
+`bench/results/stock.json` and `bench/results/patched.json`. Their metadata records
+`attribution: "unverified"`, `verified: false`, and repository commit
+`9dffcdf9eaf240ef55334ceb12732dd8ec27bf7a`.
+
+- **Hardware and toolchain:** NVIDIA GeForce RTX 4090 (24,564 MiB, compute capability
+  8.9), driver 621.47, CUDA 13.5, MSVC 19.52 with CUDA 13.5.
+- **Pins:** llama.cpp `e922afc6eaafefa3aafe1ef5a806643171b46841`; upstream
+  glimmer-turbo `d5837e4df34aa265ec292a3c0cb5f7c82d5e4c98`; five patches from
+  `patches/series.json` (`glimmer-turbo.patch` `44e515ba`, `glimmer-w8-attn.patch`
+  `94a7385f`, `glimmer-mask-free-attn.patch` `77a196d3`, `glimmer-chat-cache.patch`
+  `6a8cbc4b`, `glimmer-spec-tree-args.patch` `0286530b`).
+- **Settings:** `contexts` suite with nominal `32k`/`128k`/`262k` targets, 262,144-token
+  context with q8_0 KV cache; actual `prompt_tokens` per request were 181 (`short`),
+  31,467 (`32k`), 128,978 (`128k`) and 259,561 (`262k`). 3 seeds per context, up to
+  700 generated tokens, temperature 1.0, top-p 0.95, top-k 64, `cache_prompt=false`.
+  Both builds used `--spec-draft-n-max 15`; the patched build used the default tree
+  settings `--spec-tree-n 32 --spec-tree-grow 0.01,0.5,0.8,0.1`.
+- **Timestamps:** stock `2026-12-30T00:22:34Z`, patched `2026-12-30T00:37:42Z`.
+
+| context (prompt tokens) | metric | stock | patched | patched vs stock |
+|---|---|---|---|---|
+| short (181 tokens) | prefill tok/s | 1,386 | 2,062 | 1.49× |
+| short (181 tokens) | decode tok/s | 90 | 200 | 2.23× |
+| short (181 tokens) | draft acceptance | 11.1% | 19.6% | +8.6 pp |
+| 32k (31,467 tokens) | prefill tok/s | 3,229 | 4,064 | 1.26× |
+| 32k (31,467 tokens) | decode tok/s | 126 | 262 | 2.08× |
+| 32k (31,467 tokens) | draft acceptance | 20.9% | 30.0% | +9.1 pp |
+| 128k (128,978 tokens) | prefill tok/s | 2,681 | 3,233 | 1.21× |
+| 128k (128,978 tokens) | decode tok/s | 114 | 198 | 1.73× |
+| 128k (128,978 tokens) | draft acceptance | 21.8% | 35.7% | +13.9 pp |
+| 262k (259,561 tokens) | prefill tok/s | 2,139 | 2,540 | 1.19× |
+| 262k (259,561 tokens) | decode tok/s | 82 | 208 | 2.54× |
+| 262k (259,561 tokens) | draft acceptance | 17.2% | 42.4% | +25.2 pp |
+| run (after benchmark) | VRAM used (MiB) | 21,278 | 19,980 | -1,298 MiB (0.94×) |
+
+Speeds are pooled across the 3 seeds per context (total tokens / total time; draft
+acceptance is accepted / drafted); `patched vs stock` ratios and percentage-point
+changes use unrounded values. VRAM is the run-level `nvidia-smi` value after the
+benchmark, not per context. The patched build was faster in both prefill and decode at
+every measured context and used 1,298 MiB less VRAM.
 
 RTX 3090, Core i7-13700K, CachyOS Linux, 2026-12-19. The card has a mild tune (custom voltage curve, 365 W limit, memory at
 10,126 instead of 9,751 MHz) that was the same in every run, so a stock card will be a little slower in all columns. A desktop
@@ -176,6 +223,10 @@ configure the server. From the repository checkout, install the locked environme
 ```bash
 uv sync --locked
 ```
+
+On Windows, keep `--work-dir` and `--dist-dir` paths short (for example
+`C:\gtx\work` and `C:\gtx\dist`), and pass `--models-dir DIR --yes` to reuse
+already-downloaded pinned model files without interactive prompts.
 
 Start the stock server in the first terminal. `uv run glimmer-turbo-xt --stock --run` is
 a foreground server that builds or rebuilds the stock build when the mode changes; wait
