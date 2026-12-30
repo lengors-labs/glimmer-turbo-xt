@@ -164,6 +164,147 @@
         "common/speculative.h",
         "tools/server/server-context.cpp"
       ]
+    },
+    {
+      "path": "patches/sm89/glimmer-v030-longctx.patch",
+      "origin": {
+        "repository": "https://github.com/ApatheticMioz/glimmer-turbo-win",
+        "commit": "385d64bfa4605c51ccf90bac3214314465fc6e7e"
+      },
+      "sha256": "28516f38dd0962e4dfd8041de08046aece4dcd32e74e8afe099c159aad3be589",
+      "purpose": "Local adapted port of glimmer-v030-longctx: hybrid SWA/global KV cache types (-ctks/-ctvs), opt-in Q4_1 KV cache attention/kernels and Q8 blockwise attention/W16 kernels; mask-free hunks deduplicated against glimmer-mask-free-attn (no draft-tree history shortcut; Windows mmap/WorkingSet hunk excluded); evaluation opt-in via GLIMMER_LONGCTX=1, GLIMMER_Q8_ATTN=1, GLIMMER_MASKFREE_SKIP, GLIMMER_S1_ATTN (defaults off, baseline Q8_0-only behavior; Q4_1 requires GLIMMER_LONGCTX=1 or GLIMMER_CONCURRENCY=1).",
+      "may_conflict_with": [
+        "common/arg.cpp",
+        "common/common.cpp",
+        "common/common.h",
+        "common/spec-tree.cpp",
+        "common/speculative.cpp",
+        "ggml/src/ggml-cuda/smallops-fattn.cuh",
+        "ggml/src/ggml-cuda/smallops-kernels.cuh",
+        "ggml/src/ggml-cuda/smallops.cu",
+        "include/llama.h",
+        "src/llama-context.cpp",
+        "src/llama-kv-cache-iswa.cpp",
+        "src/llama-kv-cache-iswa.h",
+        "src/llama-kv-cache.cpp",
+        "src/llama-memory-hybrid-iswa.cpp",
+        "src/llama-memory-hybrid-iswa.h",
+        "src/llama-memory.h",
+        "src/llama-model.cpp"
+      ]
+    },
+    {
+      "path": "patches/sm89/glimmer-nothink-parser.patch",
+      "origin": {
+        "repository": "https://github.com/ApatheticMioz/glimmer-turbo-win",
+        "commit": "fa8c71fd54c5833b0afe13af3a20e5df98ae17fc"
+      },
+      "sha256": "c48be21c9ec751d5de10e3debecca0737c0cfba6922cd90422188dbd6810e917",
+      "purpose": "Local adapted port of glimmer-nothink-parser for the unified Muse parser: use the user-recipient generation prompt when the rendered prompt already ends with it; gated behind GLIMMER_NOTHINK_PARSER=1 (default off).",
+      "may_conflict_with": [
+        "common/parsers/muse.cpp"
+      ]
+    },
+    {
+      "path": "patches/sm89/glimmer-v040-1m-concurrency-sm86.patch",
+      "origin": {
+        "repository": "https://github.com/ApatheticMioz/glimmer-turbo-win",
+        "commit": "59f69ad84397816b1b932f7d756305080c5b4f1f"
+      },
+      "sha256": "87f1e13adc2389c84ba6216a44527b46d7a519be58aef3682f893ac02f19e974",
+      "purpose": "Local adapted port of glimmer-v040-1m-concurrency-sm86: multi-slot speculative concurrency (draft slot cap, busy cutoff, draft sync/invalidation, single-sequence tree guards), packed multi-sequence compact masks, S1 sparse mask-free attention (process-global device scratch, single CUDA context/stream only), and strict opt-in IMMA S8 prefill; parser/vocab duplicates dropped; evaluation opt-in via GLIMMER_CONCURRENCY=1, GLIMMER_S1_ATTN=1, GLIMMER_U4_S8=1 (defaults off).",
+      "may_conflict_with": [
+        "common/arg.cpp",
+        "common/common.cpp",
+        "common/common.h",
+        "common/speculative.cpp",
+        "common/speculative.h",
+        "ggml/src/ggml-cuda/smallops-fattn.cuh",
+        "ggml/src/ggml-cuda/smallops.cu",
+        "ggml/src/ggml-cuda/u4-kernels.cuh",
+        "ggml/src/ggml-cuda/u4.cu",
+        "src/llama-context.cpp",
+        "src/llama-context.h",
+        "src/llama-graph.cpp",
+        "src/llama-kv-cache.cpp",
+        "src/llama-kv-cells.h",
+        "tools/server/server-context.cpp",
+        "tools/server/server-slot-sched.cpp"
+      ]
+    },
+    {
+      "path": "patches/sm89/glimmer-v041-compact-mask-guards.patch",
+      "origin": {
+        "repository": "https://github.com/ApatheticMioz/glimmer-turbo-win",
+        "commit": "b26003c4924ec573f81baf79c0a346ebad95e20d"
+      },
+      "sha256": "69dc7eba3f0ada1873e030d0e384ff7356a07601044504b9316a6744d78dadab",
+      "purpose": "Local adapted port of glimmer-v041-compact-mask-guards merged with the upstream host-KV guard: reject compact masks when the GPU layer list is empty, a KV layer is host-resident, or a KV type is not Q8_0/Q4_1 (safety guard, always enabled).",
+      "may_conflict_with": [
+        "src/llama-kv-cache.cpp"
+      ]
+    },
+    {
+      "path": "patches/sm89/glimmer-sm89-4090.patch",
+      "origin": {
+        "repository": "https://github.com/shan-mx/glimmer-turbo-4090",
+        "commit": "2f07608d776947fb14ed6dfea3a62c715f2f37ad"
+      },
+      "sha256": "1a5a6c278445332edd5a54d5ff91fd19710088220a71c9d073e397dcafb15fa3",
+      "purpose": "Local adapted port of glimmer-sm89-4090: sm_89 small-column (ncol<=32) u4_select schedules, ld.global.cs evict-first weight loads (GLIMMER_U4_CS=0 disables all branches), and active-device SM attention chunking; per-device cc/nsm via ggml_cuda_info().devices[ctx.device] with non-sm89 fallback; evaluation opt-in via GLIMMER_SM89_U4=1 and GLIMMER_SM89_ATTN=1 (default off).",
+      "may_conflict_with": [
+        "ggml/src/ggml-cuda/smallops-fattn.cuh",
+        "ggml/src/ggml-cuda/smallops.cu",
+        "ggml/src/ggml-cuda/u4-kernels.cuh",
+        "ggml/src/ggml-cuda/u4.cu",
+        "ggml/src/ggml-cuda/u4.cuh"
+      ]
+    },
+    {
+      "path": "patches/sm89/glimmer-opt2-4090.patch",
+      "origin": {
+        "repository": "https://github.com/shan-mx/glimmer-turbo-4090",
+        "commit": "8aec2b6576c722cf3105211bb72829ca58b9a14c"
+      },
+      "sha256": "5871d3e067afbed58ed4d9aa6f207d127a046cc1fc6261b6bb905b246d879b27",
+      "purpose": "Local adapted port of glimmer-opt2-4090: DFlash2 norm fusion up to 64 rows, partial LM-head up to 64 tokens (strictly parsed/clamped overrides require GLIMMER_OPT2=1), KV pad heuristic and CUDA graph eviction 600s (overrides require GLIMMER_OPT2=1), graph slot reuse, and optional lossy conv_proj Q8_0/Q4_U load-time quantization; evaluation opt-in via GLIMMER_OPT2=1 and GLIMMER_DFLASH_CONV_Q (default off).",
+      "may_conflict_with": [
+        "ggml/src/ggml-cuda/dflash2-fuse.cu",
+        "ggml/src/ggml-cuda/ggml-cuda.cu",
+        "ggml/src/ggml-cuda/u4.cu",
+        "src/llama-context.cpp",
+        "src/llama-kv-cache.cpp",
+        "src/llama-model-loader.cpp",
+        "src/llama-q4u.h",
+        "src/models/dflash2.cpp"
+      ]
+    },
+    {
+      "path": "patches/sm89/glimmer-q4u-unsloth.patch",
+      "origin": {
+        "repository": "https://github.com/shan-mx/glimmer-turbo-4090",
+        "commit": "7ffd54a96d6b1e6b7e730c85d6fe561ef0d517a0"
+      },
+      "sha256": "7849a02b56e64c39200e94ff8cda31ac991b8d22cd4f4aed701f0de004959300",
+      "purpose": "Local adapted port of glimmer-q4u-unsloth onto the upstream void Q4_U loader: accept uniform Q4_K blocks with sc != 1 for non-Meta GGUFs (e.g. Unsloth UD-Q4_K_XL / DFlash Q4_K_M) and fold sc into fp16 d; gated behind LLAMA_Q4U_UNSLOTH=1 (default off; pinned Meta GGUF unchanged).",
+      "may_conflict_with": [
+        "src/llama-q4u.h"
+      ]
+    },
+    {
+      "path": "patches/sm89/glimmer-opt3-prefill-4090.patch",
+      "origin": {
+        "repository": "https://github.com/shan-mx/glimmer-turbo-4090",
+        "commit": "77aa2ca757e5f76edbc91a015b326fbed3ae46d0"
+      },
+      "sha256": "f81410b92d4b2e43d6b1e94e2e7cbb6447c33b303ad5a4bcacf5a640f7fb61e9",
+      "purpose": "Local adapted port of glimmer-opt3-prefill-4090: sm_89 W4A8 S8-LOP3 big-tile prefill kernels and fused prefill chains, guarded by active-device cc==890 on all selection/chain paths; evaluation opt-in via GLIMMER_U4_P2=1 or auto (default off; lossy activation quantization caveat).",
+      "may_conflict_with": [
+        "ggml/src/ggml-cuda/smallops.cu",
+        "ggml/src/ggml-cuda/u4-prefill.cuh",
+        "ggml/src/ggml-cuda/u4.cu",
+        "ggml/src/ggml-cuda/u4.cuh"
+      ]
     }
   ]
 }

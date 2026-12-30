@@ -1,0 +1,34 @@
+diff --git a/common/parsers/muse.cpp b/common/parsers/muse.cpp
+index 397ad39..afe1f0c 100644
+--- a/common/parsers/muse.cpp
++++ b/common/parsers/muse.cpp
+@@ -1,5 +1,7 @@
+ #include "parsers.h"
+ 
++#include <cstdlib>
++
+ // Muse Glimmer and Muse Spark parser.
+ // The assistant turn is a list of messages:
+ //   <|start|>assistant to=self<|message|>REASONING<|eom|>
+@@ -12,6 +14,21 @@ common_chat_params common_chat_params_init_muse(const common_chat_template &
+ 
+     data.prompt            = common_chat_template_direct_apply_impl(tmpl, inputs);
+     data.generation_prompt = "<|start|>assistant";
++    // GLIMMER_NOTHINK_PARSER=1: when the rendered prompt already ends with the user recipient header
++    // (a template that suppresses thinking), generate directly into that message instead of the
++    // plain assistant header. Default off preserves the baseline parser behavior.
++    static const bool no_think_enabled = [] {
++        const char * e = getenv("GLIMMER_NOTHINK_PARSER");
++        return e != nullptr && atoi(e) != 0;
++    }();
++    if (no_think_enabled) {
++        static const std::string no_think_gen = "<|start|>assistant to=user<|message|>";
++        const std::string prompt_str = data.prompt.str();
++        if (prompt_str.size() >= no_think_gen.size() &&
++            prompt_str.compare(prompt_str.size() - no_think_gen.size(), no_think_gen.size(), no_think_gen) == 0) {
++            data.generation_prompt = no_think_gen;
++        }
++    }
+     data.format            = COMMON_CHAT_FORMAT_PEG_NATIVE;
+     data.supports_thinking = true;
+ 
