@@ -1166,10 +1166,10 @@ index e64d6a6..ea2dfd0 100644
  }
  
 diff --git a/ggml/src/ggml-cuda/smallops.cu b/ggml/src/ggml-cuda/smallops.cu
-index 808accb..db292e1 100644
+index 808accb..998a10f 100644
 --- a/ggml/src/ggml-cuda/smallops.cu
 +++ b/ggml/src/ggml-cuda/smallops.cu
-@@ -8,7 +8,31 @@
+@@ -8,7 +8,39 @@
  
  #include <algorithm>
  #include <climits>
@@ -1177,13 +1177,21 @@ index 808accb..db292e1 100644
  #include <cstring>
 +#include <type_traits>
 +
-+static bool so_q8_attn_enabled(const bool kq4) {
++static bool so_device_is_sm89(const int device) {
++    const auto & info = ggml_cuda_info();
++    return device >= 0 && device < info.device_count &&
++        info.devices[device].cc == GGML_CUDA_CC_ADA_LOVELACE;
++}
++
++// Measured default on active sm_89: blockwise Q8 attention on; explicit env overrides:
++// 0 off, nonzero on any device, "auto" enables on sm_89 or with Q4_1 KV. Non-sm89 defaults off.
++static bool so_q8_attn_enabled(const bool kq4, const int device) {
 +    const char * e = getenv("GLIMMER_Q8_ATTN");
 +    if (!e || !e[0]) {
-+        return false; // evaluation default: baseline Q8_0 attention path; set GLIMMER_Q8_ATTN=1 to opt in
++        return so_device_is_sm89(device);
 +    }
 +    if (strcmp(e, "auto") == 0) {
-+        return kq4;
++        return kq4 || so_device_is_sm89(device);
 +    }
 +    return atoi(e) != 0;
 +}
@@ -1201,7 +1209,7 @@ index 808accb..db292e1 100644
  
  int ggml_cuda_smallops_mode() {
      static const int mode = [] { const char * e = getenv("SMALLOPS"); return e ? atoi(e) : 15; }();
-@@ -110,6 +134,7 @@ struct so_qkv {
+@@ -110,6 +142,7 @@ struct so_qkv {
      const ggml_tensor * k_set, * v_set;
      float               eps;
      int64_t             n_rows;
@@ -1209,7 +1217,7 @@ index 808accb..db292e1 100644
      int                 last;
  };
  
-@@ -153,11 +178,15 @@ static bool so_match_qkv(const ggml_cgraph * cgraph, const int i, so_qkv & m) {
+@@ -153,11 +186,15 @@ static bool so_match_qkv(const ggml_cgraph * cgraph, const int i, so_qkv & m) {
          return false;
      }
      for (const ggml_tensor * s : { m.k_set, m.v_set }) {
@@ -1226,7 +1234,7 @@ index 808accb..db292e1 100644
      if ((rope_q == nullptr) != (rope_k == nullptr)) {
          return false;
      }
-@@ -222,7 +251,9 @@ static bool so_match_attn(const ggml_cgraph * cgraph, const int i, so_attn & m)
+@@ -222,7 +259,9 @@ static bool so_match_attn(const ggml_cgraph * cgraph, const int i, so_attn & m)
          return false;
      }
      for (const ggml_tensor * t : { K, V }) {
@@ -1237,7 +1245,7 @@ index 808accb..db292e1 100644
              return false;
          }
      }
-@@ -343,7 +374,8 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
+@@ -343,7 +382,8 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
      const ggml_tensor * K = m.fa->src[1], * V = m.fa->src[2], * mask = m.fa->src[3];
      const ggml_tensor * kv_pos = m.fa->src[8], * q_pos = m.fa->src[9];
      const bool mask_free = kv_pos != nullptr;
@@ -1247,13 +1255,14 @@ index 808accb..db292e1 100644
              (mask && ((uintptr_t) mask->data % 16 != 0 || mask->nb[1] % 16 != 0)) ||
              (mask_free && ((uintptr_t) kv_pos->data % 16 != 0 || (uintptr_t) q_pos->data % 16 != 0))) {
          return 0;
-@@ -366,13 +398,19 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
+@@ -366,13 +406,20 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
      static const bool w8_enabled = [] { const char * e = getenv("GLIMMER_ATTN_W8"); return e && atoi(e) != 0; }();
      const int  ref_groups = 2*((n_rows + SO_W - 1)/SO_W);
      const bool attn_w8 = w8_enabled && n_rows % 8 == 0 && n_batches >= 120 && ref_groups*n_batches >= 480;
 -    const int  attn_w  = attn_w8 ? 8 : SO_W;
-+    const bool w16_enabled = [] { const char * e = getenv("GLIMMER_Q8_W16"); return !e || atoi(e) != 0; }();
-+    const bool q8blk_w16 = w16_enabled && so_q8_attn_enabled(K->type == GGML_TYPE_Q4_1) && n_rows >= 64 && n_rows % 16 == 0 && n_batches >= 120;
++    // GLIMMER_Q8_W16 defaults off; explicit nonzero enables W=16.
++    const bool w16_enabled = [] { const char * e = getenv("GLIMMER_Q8_W16"); return e != nullptr && e[0] && atoi(e) != 0; }();
++    const bool q8blk_w16 = w16_enabled && so_q8_attn_enabled(K->type == GGML_TYPE_Q4_1, ctx.device) && n_rows >= 64 && n_rows % 16 == 0 && n_batches >= 120;
 +    const int  attn_w  = q8blk_w16 ? 16 : attn_w8 ? 8 : SO_W;
      const int n_groups  = (n_rows + attn_w - 1)/attn_w;
      const int n_chunks  = so_attn_chunks(n_rows, n_batches);
@@ -1268,13 +1277,13 @@ index 808accb..db292e1 100644
      float scale;
      memcpy(&scale, m.fa->op_params, sizeof(float));
  
-@@ -380,51 +418,94 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
+@@ -380,51 +427,94 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
      ggml_cuda_pool_alloc<float>      parts(ctx.pool(), (size_t) n_chunks*n_heads*SO_D);
      ggml_cuda_pool_alloc<float2>     meta (ctx.pool(), (size_t) n_chunks*n_heads);
  
 +    const bool kq4 = K->type == GGML_TYPE_Q4_1;
 +    const bool vq4 = V->type == GGML_TYPE_Q4_1;
-+    const bool q8blk = so_q8_attn_enabled(kq4);
++    const bool q8blk = so_q8_attn_enabled(kq4, ctx.device);
 +
      const ggml_cuda_kernel_launch_params params(dim3((n_vec + 7)/8, 1, 1), dim3(256, 1, 1), 0, stream);
 -    if (mask_free) {

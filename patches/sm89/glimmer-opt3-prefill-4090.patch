@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/smallops.cu b/ggml/src/ggml-cuda/smallops.cu
-index 41e3a62..e71ee54 100644
+index 5e8d28f..6ef07f7 100644
 --- a/ggml/src/ggml-cuda/smallops.cu
 +++ b/ggml/src/ggml-cuda/smallops.cu
 @@ -5,6 +5,7 @@
@@ -10,7 +10,7 @@ index 41e3a62..e71ee54 100644
  
  #include <algorithm>
  #include <climits>
-@@ -401,14 +402,15 @@ static int so_next(const ggml_cgraph * cgraph, int j) {
+@@ -409,14 +410,15 @@ static int so_next(const ggml_cgraph * cgraph, int j) {
  }
  
  // Plan for the Q4_U matmuls after node last if they are all that reads x: then x itself is not written, only its quantized form.
@@ -29,7 +29,7 @@ index 41e3a62..e71ee54 100644
          return false;
      }
      int uses = 0;
-@@ -498,6 +500,91 @@ static __global__ void smallops_attn_combine_u4_s8(
+@@ -506,6 +508,91 @@ static __global__ void smallops_attn_combine_u4_s8(
      }
  }
  
@@ -121,7 +121,7 @@ index 41e3a62..e71ee54 100644
  //
  // attention
  //
-@@ -755,9 +842,20 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
+@@ -766,9 +853,20 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
      }
  
      ggml_cuda_u4_plan plan;
@@ -144,7 +144,7 @@ index 41e3a62..e71ee54 100644
          if (ggml_cuda_u4_s8_wants(plan)) {
              const int ncg = ggml_cuda_u4_s8_ncg(plan.ncol);
              ggml_cuda_u4_set_act_format(true);
-@@ -788,7 +886,19 @@ static int so_fuse_norms(ggml_backend_cuda_context & ctx, const ggml_cgraph * cg
+@@ -799,7 +897,19 @@ static int so_fuse_norms(ggml_backend_cuda_context & ctx, const ggml_cgraph * cg
          return 0;
      }
      ggml_cuda_u4_plan plan;
@@ -658,7 +658,7 @@ index 0000000..0d16bcf
 +#endif
 +}
 diff --git a/ggml/src/ggml-cuda/u4.cu b/ggml/src/ggml-cuda/u4.cu
-index e96ed4e..a17ff9b 100644
+index f19aaeb..7c0f678 100644
 --- a/ggml/src/ggml-cuda/u4.cu
 +++ b/ggml/src/ggml-cuda/u4.cu
 @@ -1,7 +1,9 @@
@@ -671,20 +671,23 @@ index e96ed4e..a17ff9b 100644
  #include <climits>
  #include <cstdlib>
  #include <cstring>
-@@ -589,8 +591,213 @@ size_t ggml_cuda_u4_act_size(const ggml_cuda_u4_plan & plan) {
+@@ -590,8 +592,216 @@ size_t ggml_cuda_u4_act_size(const ggml_cuda_u4_plan & plan) {
      return (size_t) plan.nu*u4_groups(plan)*(ggml_cuda_u4_planes() == 3 ? sizeof(u4_act<3>) : sizeof(u4_act<4>));
  }
  
 +
-+// GLIMMER_U4_P2: unset/0/invalid = off (evaluation default); "auto"/1 = sm_89 W4A8 S8-LOP3
-+// big-tile prefill for ncol > 64, 2 = ncol >= 64, >2 = explicit minimum ncol. Strict decimal
-+// parsing: exact "0"/"1"/"2"/"auto"; values >2 must be positive decimals with no leading zero;
-+// leading-zero, signed, suffixed, nonnumeric and overflowing values stay off. Only active when
-+// the active CUDA device is sm_89 (Ada Lovelace).
++// GLIMMER_U4_P2: unset/empty defaults to "auto" on active sm_89 (measured default: ncol > 64,
++// threshold 65); 0/invalid = off; "auto"/1 = 65, 2 = 64, >2 = explicit minimum ncol. Strict
++// decimal parsing: exact "0"/"1"/"2"/"auto"; values >2 must be positive decimals with no
++// leading zero; leading-zero, signed, suffixed, nonnumeric and overflowing values stay off.
++// Only active when the active CUDA device is sm_89 (Ada Lovelace); non-sm89 keeps baseline.
 +static int u4_p2_min_ncol() {
 +    static const int min_ncol = [] {
 +        const char * e = getenv("GLIMMER_U4_P2");
-+        if (e == nullptr || !e[0] || strcmp(e, "0") == 0) {
++        if (e == nullptr || !e[0]) {
++            return 65; // measured default: auto on active sm_89 (>64 cols)
++        }
++        if (strcmp(e, "0") == 0) {
 +            return INT_MAX;
 +        }
 +        if (strcmp(e, "auto") == 0 || strcmp(e, "1") == 0) {
@@ -885,7 +888,7 @@ index e96ed4e..a17ff9b 100644
      ggml_cuda_pool_alloc<char> act(ctx.pool(), ggml_cuda_u4_act_size(plan));
      if (source) {
          (*source)(act.get(), plan.nu, plan.ncg, u4_groups(plan));
-@@ -766,6 +973,9 @@ int ggml_cuda_u4_try_fuse(ggml_backend_cuda_context & ctx, const ggml_cgraph * c
+@@ -767,6 +977,9 @@ int ggml_cuda_u4_try_fuse(ggml_backend_cuda_context & ctx, const ggml_cgraph * c
      if (!ggml_cuda_u4_make_plan(cgraph, i, plan) || plan.last == i || (source && plan.lora_a)) {
          return 0;
      }
@@ -896,7 +899,7 @@ index e96ed4e..a17ff9b 100644
      return plan.last - i;
  }
 diff --git a/ggml/src/ggml-cuda/u4.cuh b/ggml/src/ggml-cuda/u4.cuh
-index ee73ebb..e26bea0 100644
+index 715fda1..7b96f76 100644
 --- a/ggml/src/ggml-cuda/u4.cuh
 +++ b/ggml/src/ggml-cuda/u4.cuh
 @@ -50,6 +50,15 @@ int      ggml_cuda_u4_planes   ();
@@ -912,6 +915,6 @@ index ee73ebb..e26bea0 100644
 +int      ggml_cuda_u4_p2_launch_chain(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgraph, const ggml_cuda_u4_plan & plan, void * act_buf);
 +
 +
- u4_first ggml_cuda_u4_first    (const ggml_cuda_u4_plan & plan, int & lines, int device = 0); // GGML_CUDA_U4_PREFETCH: KiB, default 2048, 0 turns it off
+ u4_first ggml_cuda_u4_first    (const ggml_cuda_u4_plan & plan, int & lines, int device = -1); // GGML_CUDA_U4_PREFETCH: KiB, default 2048, 0 turns it off
  
  // calls fn(act, P) with the type of the activations in use

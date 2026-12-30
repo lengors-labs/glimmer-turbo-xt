@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/smallops-fattn.cuh b/ggml/src/ggml-cuda/smallops-fattn.cuh
-index 522672e..1aafdf9 100644
+index 522672e..ee83701 100644
 --- a/ggml/src/ggml-cuda/smallops-fattn.cuh
 +++ b/ggml/src/ggml-cuda/smallops-fattn.cuh
 @@ -1733,7 +1733,7 @@ static __global__ void smallops_attn_combine(
@@ -17,7 +17,7 @@ index 522672e..1aafdf9 100644
      }();
 +    static const bool dynamic_nsm = [] {
 +        const char * e = getenv("GLIMMER_SM89_ATTN");
-+        return e != nullptr && atoi(e) != 0; // evaluation default: off; set GLIMMER_SM89_ATTN=1 to opt in (sm_89 only)
++        return e == nullptr || !e[0] || atoi(e) != 0; // measured default: on; device_nsm is nonzero only on active sm_89; explicit 0 disables
 +    }();
 +    // device_nsm is only passed for an sm_89 active device; any other device keeps the baseline 82-SM constants
 +    const bool use_device_nsm = dynamic_nsm && device_nsm > 0;
@@ -67,43 +67,46 @@ index 522672e..1aafdf9 100644
      const int n_half = 2*n_batches;
      if (n_half <= 0) {
          return 1;
-@@ -1790,10 +1797,17 @@ static int so_s1_chunks(const int n_rows, const int n_batches) {
+@@ -1790,10 +1797,18 @@ static int so_s1_chunks(const int n_rows, const int n_batches) {
      if (forced > 0) {
          return std::max(1, std::min(n_half, forced));
      }
 -    static const int target = [] {
++    // GLIMMER_S1_TARGET: unset uses the device-based default; an explicit value (including 0) overrides it
 +    static const int target_env = [] {
          const char * e = getenv("GLIMMER_S1_TARGET");
 -        return e && e[0] ? atoi(e) : 656;
-+        return e && e[0] ? atoi(e) : 0;
++        return e && e[0] ? atoi(e) : -1;
 +    }();
 +    static const bool dynamic_nsm = [] {
 +        const char * e = getenv("GLIMMER_SM89_ATTN");
-+        return e != nullptr && atoi(e) != 0;
++        return e == nullptr || !e[0] || atoi(e) != 0; // measured default: on; explicit 0 disables
      }();
 +    const bool use_device_nsm = dynamic_nsm && device_nsm > 0;
 +    const int nsm = use_device_nsm ? device_nsm : 82;
-+    const int target = target_env > 0 ? target_env : (use_device_nsm ? 8*nsm : 656);
++    const int target = target_env >= 0 ? target_env : (use_device_nsm ? 8*nsm : 656);
      const int groups = 2*n_rows;
      const int n_chunks = target / groups;
      return std::max(1, std::min(n_half, n_chunks));
 diff --git a/ggml/src/ggml-cuda/smallops.cu b/ggml/src/ggml-cuda/smallops.cu
-index f4266a2..41e3a62 100644
+index 33d16a9..5e8d28f 100644
 --- a/ggml/src/ggml-cuda/smallops.cu
 +++ b/ggml/src/ggml-cuda/smallops.cu
-@@ -576,7 +576,10 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
+@@ -585,7 +585,12 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
                              n_seqs_unq >= 4 && n_rows == n_seqs_unq && n_batches > 0 &&
                              n_kv <= SO_S1_MAX_KV && n_rows <= SO_S1_MAX_ROWS;
      const int     s1_batch = so_s1_batch();
 -    const int     n_chunks = s1_attn ? so_s1_chunks(n_rows, n_batches) : so_attn_chunks(n_rows, n_batches, attn_w);
 +    // only pass the device SM count on an Ada Lovelace (sm_89) active device; other devices keep the baseline 82-SM chunks
-+    const auto &  device_info = ggml_cuda_info().devices[ctx.device];
-+    const int     device_nsm = device_info.cc == GGML_CUDA_CC_ADA_LOVELACE ? device_info.nsm : 0;
++    const auto &  device_info = ggml_cuda_info();
++    const bool    device_ok = ctx.device >= 0 && ctx.device < device_info.device_count;
++    const int     device_nsm = device_ok &&
++        device_info.devices[ctx.device].cc == GGML_CUDA_CC_ADA_LOVELACE ? device_info.devices[ctx.device].nsm : 0;
 +    const int     n_chunks = s1_attn ? so_s1_chunks(n_rows, n_batches, device_nsm) : so_attn_chunks(n_rows, n_batches, attn_w, device_nsm);
      const int     s1_slot = n_swa > 0 ? 1 : 0;
      // Host-side S1 prep cache: the compacted cell lists live in process-global __device__ scratch
      // (smallops-fattn.cuh), so S1 still requires a single serialized CUDA context/stream. This cache
-@@ -788,7 +791,7 @@ static int so_fuse_norms(ggml_backend_cuda_context & ctx, const ggml_cgraph * cg
+@@ -797,7 +802,7 @@ static int so_fuse_norms(ggml_backend_cuda_context & ctx, const ggml_cgraph * cg
      if (so_plan_weights(cgraph, m.last, m.out, plan) && !plan.lora_a) {
          ggml_cuda_pool_alloc<char> act(ctx.pool(), ggml_cuda_u4_act_size(plan));
          int lines;
@@ -151,7 +154,7 @@ index 3969a36..accdd03 100644
          }
  
 diff --git a/ggml/src/ggml-cuda/u4.cu b/ggml/src/ggml-cuda/u4.cu
-index 6a3f2ee..ed191b2 100644
+index 6a3f2ee..ff2ed1a 100644
 --- a/ggml/src/ggml-cuda/u4.cu
 +++ b/ggml/src/ggml-cuda/u4.cu
 @@ -59,10 +59,10 @@ struct u4_kernel {
@@ -167,7 +170,7 @@ index 6a3f2ee..ed191b2 100644
              std::max(1, (nw - 1)*nv*nt*ncg*4*32)*(int) sizeof(float) };
          CUDA_CHECK(cudaFuncSetAttribute(r.fn, cudaFuncAttributeMaxDynamicSharedMemorySize, r.nbytes_shared));
          return r;
-@@ -305,9 +305,209 @@ static u4_kernel<P> u4_select(const int ncol, const bool swiglu, const bool lora
+@@ -305,9 +305,210 @@ static u4_kernel<P> u4_select(const int ncol, const bool swiglu, const bool lora
      }
  }
  
@@ -176,13 +179,14 @@ index 6a3f2ee..ed191b2 100644
 +    return e && e[0] ? atoi(e) : def;
 +}
 +
-+// GLIMMER_SM89_U4: 0/unset = off (evaluation default), 1/auto = enable on an sm_89 active device.
-+// The device check uses the active CUDA device of the context, not device 0; other architectures fall back.
++// GLIMMER_SM89_U4: unset/empty = on for an active sm_89 device (measured default), 0 = off,
++// auto/nonzero = on (still device-gated). The device check uses the active CUDA device of the
++// context, not device 0; other architectures fall back.
 +static bool u4_sm89_enabled(const int device) {
 +    static const int mode = [] {
 +        const char * e = getenv("GLIMMER_SM89_U4");
 +        if (e == nullptr || !e[0]) {
-+            return 0;
++            return 1;
 +        }
 +        if (strcmp(e, "auto") == 0) {
 +            return 1;
@@ -203,7 +207,7 @@ index 6a3f2ee..ed191b2 100644
 +// Ada Lovelace / RTX 4090 (sm_89, 128 SMs, 72 MB L2) kernel selector with runtime tuning hooks.
 +// Autotuned RTX 4090 schedules: SWIGLU=4 (nt=2,nw=1,nv=2 zero-sync), LORA=2 (nt=1,nw=3),
 +// SMALL=2 (nt=1,nw=3), CS=1 (ld.global.cs evict-first to keep 43.4 MB SWA KV hot in 72 MB L2).
-+// Evaluation default is off; enable with GLIMMER_SM89_U4=1 on an sm_89 device and use
++// Evaluation default is on for active sm_89 devices; use GLIMMER_SM89_U4=0 to disable, and
 +// GLIMMER_U4_{CS,SWIGLU,LORA,SMALL} for live A/B sweeps without recompiling.
 +// GLIMMER_U4_CS=0 selects the matching non-.cs schedule in every branch (ncg==2,3,4).
 +static u4_kernel<3> u4_select_sm89_p3(const int ncol, const bool swiglu, const bool lora, const int total_tiles) {
@@ -379,7 +383,7 @@ index 6a3f2ee..ed191b2 100644
  }
  
  bool ggml_cuda_u4_supported(const ggml_tensor * op) {
-@@ -337,7 +537,7 @@ void ggml_cuda_u4_launch(ggml_backend_cuda_context & ctx, const ggml_cuda_u4_pla
+@@ -337,7 +538,7 @@ void ggml_cuda_u4_launch(ggml_backend_cuda_context & ctx, const ggml_cuda_u4_pla
          return;
      }
      ggml_cuda_u4_dispatch(act, [&](auto * a, auto planes) {
@@ -388,7 +392,7 @@ index 6a3f2ee..ed191b2 100644
          const int nsets = (plan.ncol + 8*k.ncg - 1)/(8*k.ncg);
          int blocks = 0;
          for (int i = 0; i < (plan.swiglu ? 1 : plan.mats.n); ++i) {
-@@ -349,11 +549,11 @@ void ggml_cuda_u4_launch(ggml_backend_cuda_context & ctx, const ggml_cuda_u4_pla
+@@ -349,11 +550,11 @@ void ggml_cuda_u4_launch(ggml_backend_cuda_context & ctx, const ggml_cuda_u4_pla
      });
  }
  
@@ -403,7 +407,7 @@ index 6a3f2ee..ed191b2 100644
      for (int i = 0; i < plan.mats.n; ++i) {
          f.tiles += plan.mats.tiles[i];
 diff --git a/ggml/src/ggml-cuda/u4.cuh b/ggml/src/ggml-cuda/u4.cuh
-index ecd2813..045a449 100644
+index ecd2813..d021601 100644
 --- a/ggml/src/ggml-cuda/u4.cuh
 +++ b/ggml/src/ggml-cuda/u4.cuh
 @@ -50,7 +50,7 @@ int      ggml_cuda_u4_planes   ();
@@ -411,7 +415,7 @@ index ecd2813..045a449 100644
  bool     ggml_cuda_u4_make_plan(const ggml_cgraph * cgraph, int i, ggml_cuda_u4_plan & plan);
  void     ggml_cuda_u4_launch   (ggml_backend_cuda_context & ctx, const ggml_cuda_u4_plan & plan, const void * act);
 -u4_first ggml_cuda_u4_first    (const ggml_cuda_u4_plan & plan, int & lines); // GGML_CUDA_U4_PREFETCH: KiB, default 2048, 0 turns it off
-+u4_first ggml_cuda_u4_first    (const ggml_cuda_u4_plan & plan, int & lines, int device = 0); // GGML_CUDA_U4_PREFETCH: KiB, default 2048, 0 turns it off
++u4_first ggml_cuda_u4_first    (const ggml_cuda_u4_plan & plan, int & lines, int device = -1); // GGML_CUDA_U4_PREFETCH: KiB, default 2048, 0 turns it off
  
  // calls fn(act, P) with the type of the activations in use
  template <typename F>

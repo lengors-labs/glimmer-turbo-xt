@@ -171,8 +171,8 @@
         "repository": "https://github.com/ApatheticMioz/glimmer-turbo-win",
         "commit": "385d64bfa4605c51ccf90bac3214314465fc6e7e"
       },
-      "sha256": "28516f38dd0962e4dfd8041de08046aece4dcd32e74e8afe099c159aad3be589",
-      "purpose": "Local adapted port of glimmer-v030-longctx: hybrid SWA/global KV cache types (-ctks/-ctvs), opt-in Q4_1 KV cache attention/kernels and Q8 blockwise attention/W16 kernels; mask-free hunks deduplicated against glimmer-mask-free-attn (no draft-tree history shortcut; Windows mmap/WorkingSet hunk excluded); evaluation opt-in via GLIMMER_LONGCTX=1, GLIMMER_Q8_ATTN=1, GLIMMER_MASKFREE_SKIP, GLIMMER_S1_ATTN (defaults off, baseline Q8_0-only behavior; Q4_1 requires GLIMMER_LONGCTX=1 or GLIMMER_CONCURRENCY=1).",
+      "sha256": "5fd99f487c1eacf13460b543b51d10ab5e677f4cb2e93a5440485bda3b080d3a",
+      "purpose": "Local adapted port of glimmer-v030-longctx: hybrid SWA/global KV cache types (-ctks/-ctvs), opt-in Q4_1 KV cache attention/kernels and Q8 blockwise attention/W16 kernels; mask-free hunks deduplicated against glimmer-mask-free-attn (no draft-tree history shortcut; Windows mmap/WorkingSet hunk excluded); measured sm_89 defaults: GLIMMER_Q8_ATTN on for active sm_89 only (device-gated; off on non-sm89), GLIMMER_Q8_W16 off; GLIMMER_LONGCTX, GLIMMER_MASKFREE_SKIP and S1 remain opt-in (Q4_1 requires GLIMMER_LONGCTX=1 or GLIMMER_CONCURRENCY=1).",
       "may_conflict_with": [
         "common/arg.cpp",
         "common/common.cpp",
@@ -211,8 +211,8 @@
         "repository": "https://github.com/ApatheticMioz/glimmer-turbo-win",
         "commit": "59f69ad84397816b1b932f7d756305080c5b4f1f"
       },
-      "sha256": "87f1e13adc2389c84ba6216a44527b46d7a519be58aef3682f893ac02f19e974",
-      "purpose": "Local adapted port of glimmer-v040-1m-concurrency-sm86: multi-slot speculative concurrency (draft slot cap, busy cutoff, draft sync/invalidation, single-sequence tree guards), packed multi-sequence compact masks, S1 sparse mask-free attention (process-global device scratch, single CUDA context/stream only), and strict opt-in IMMA S8 prefill; parser/vocab duplicates dropped; evaluation opt-in via GLIMMER_CONCURRENCY=1, GLIMMER_S1_ATTN=1, GLIMMER_U4_S8=1 (defaults off).",
+      "sha256": "92c719bf21ee02d85f81f53dc352846b9838dc8502eed128485fa23f8177f563",
+      "purpose": "Local adapted port of glimmer-v040-1m-concurrency-sm86: multi-slot speculative concurrency (draft slot cap, busy cutoff, draft sync/invalidation, single-sequence tree guards), packed multi-sequence compact masks, S1 sparse mask-free attention (process-global device scratch, single CUDA context/stream only), strict opt-in IMMA S8 prefill and W=16 off by default; parser/vocab duplicates dropped; measured sm_89 default keeps GLIMMER_Q8_ATTN on (device-gated) with GLIMMER_Q8_W16 off; GLIMMER_CONCURRENCY, GLIMMER_S1_ATTN and GLIMMER_U4_S8 remain opt-in.",
       "may_conflict_with": [
         "common/arg.cpp",
         "common/common.cpp",
@@ -250,8 +250,8 @@
         "repository": "https://github.com/shan-mx/glimmer-turbo-4090",
         "commit": "2f07608d776947fb14ed6dfea3a62c715f2f37ad"
       },
-      "sha256": "1a5a6c278445332edd5a54d5ff91fd19710088220a71c9d073e397dcafb15fa3",
-      "purpose": "Local adapted port of glimmer-sm89-4090: sm_89 small-column (ncol<=32) u4_select schedules, ld.global.cs evict-first weight loads (GLIMMER_U4_CS=0 disables all branches), and active-device SM attention chunking; per-device cc/nsm via ggml_cuda_info().devices[ctx.device] with non-sm89 fallback; evaluation opt-in via GLIMMER_SM89_U4=1 and GLIMMER_SM89_ATTN=1 (default off).",
+      "sha256": "56f3b8f787a303d9b0122aeae93d00835a60d7e7f6cf75033457b2a8416ef80d",
+      "purpose": "Local adapted port of glimmer-sm89-4090: sm_89 small-column (ncol<=32) u4_select schedules, ld.global.cs evict-first weight loads (GLIMMER_U4_CS=0 disables all branches), and active-device SM attention chunking; per-device cc/nsm via ggml_cuda_info().devices[ctx.device] with non-sm89 fallback; measured defaults on active sm_89: GLIMMER_SM89_U4 and GLIMMER_SM89_ATTN on (explicit 0 disables; non-sm89 falls back).",
       "may_conflict_with": [
         "ggml/src/ggml-cuda/smallops-fattn.cuh",
         "ggml/src/ggml-cuda/smallops.cu",
@@ -266,7 +266,7 @@
         "repository": "https://github.com/shan-mx/glimmer-turbo-4090",
         "commit": "8aec2b6576c722cf3105211bb72829ca58b9a14c"
       },
-      "sha256": "5871d3e067afbed58ed4d9aa6f207d127a046cc1fc6261b6bb905b246d879b27",
+      "sha256": "b4e39726313bbb672e5fb5b9db687f80ede265e5371bb0c5fe2c3cbf94cb568a",
       "purpose": "Local adapted port of glimmer-opt2-4090: DFlash2 norm fusion up to 64 rows, partial LM-head up to 64 tokens (strictly parsed/clamped overrides require GLIMMER_OPT2=1), KV pad heuristic and CUDA graph eviction 600s (overrides require GLIMMER_OPT2=1), graph slot reuse, and optional lossy conv_proj Q8_0/Q4_U load-time quantization; evaluation opt-in via GLIMMER_OPT2=1 and GLIMMER_DFLASH_CONV_Q (default off).",
       "may_conflict_with": [
         "ggml/src/ggml-cuda/dflash2-fuse.cu",
@@ -297,13 +297,24 @@
         "repository": "https://github.com/shan-mx/glimmer-turbo-4090",
         "commit": "77aa2ca757e5f76edbc91a015b326fbed3ae46d0"
       },
-      "sha256": "f81410b92d4b2e43d6b1e94e2e7cbb6447c33b303ad5a4bcacf5a640f7fb61e9",
-      "purpose": "Local adapted port of glimmer-opt3-prefill-4090: sm_89 W4A8 S8-LOP3 big-tile prefill kernels and fused prefill chains, guarded by active-device cc==890 on all selection/chain paths; evaluation opt-in via GLIMMER_U4_P2=1 or auto (default off; lossy activation quantization caveat).",
+      "sha256": "2c9f5f4f9e40a8e0ee9e15877e90ffe037bc1f59ef8996eb9c3fcf3269ab0845",
+      "purpose": "Local adapted port of glimmer-opt3-prefill-4090: sm_89 W4A8 S8-LOP3 big-tile prefill kernels and fused prefill chains, guarded by active-device cc==890 on all selection/chain paths; measured default on active sm_89 is auto (unset/empty GLIMMER_U4_P2 -> threshold 65, ncol >64; 0 disables; lossy activation quantization caveat).",
       "may_conflict_with": [
         "ggml/src/ggml-cuda/smallops.cu",
         "ggml/src/ggml-cuda/u4-prefill.cuh",
         "ggml/src/ggml-cuda/u4.cu",
         "ggml/src/ggml-cuda/u4.cuh"
+      ]
+    },
+    {
+      "path": "patches/sm89/glimmer-runtime-flags.patch",
+      "origin": {
+        "repository": "https://github.com/lengors-labs/glimmer-turbo-xt"
+      },
+      "sha256": "8940a20974bc1cabdbd970082ec648aa9c9c23fdf595cd3f745b72da3dc69b17",
+      "purpose": "Local glimmer-turbo-xt patch (not vendored upstream): add --glimmer-* CLI flags to common/arg.cpp for LM Studio 0.4.24+ per-model llama.cpp argument overrides, mapping to the GLIMMER_* runtime toggles via common_set_env (CLI accepts words auto/on/off/N; env uses 0/1/auto), including --glimmer-kv-mode longctx (q4_1 global / q8_0 SWA KV cache).",
+      "may_conflict_with": [
+        "common/arg.cpp"
       ]
     }
   ]

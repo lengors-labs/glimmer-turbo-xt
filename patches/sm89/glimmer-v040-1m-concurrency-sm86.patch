@@ -1866,10 +1866,10 @@ index 0355aab..522672e 100644
 +    return std::max(1, std::min(n_half, n_chunks));
  }
 diff --git a/ggml/src/ggml-cuda/smallops.cu b/ggml/src/ggml-cuda/smallops.cu
-index db292e1..f4266a2 100644
+index 998a10f..33d16a9 100644
 --- a/ggml/src/ggml-cuda/smallops.cu
 +++ b/ggml/src/ggml-cuda/smallops.cu
-@@ -34,6 +34,75 @@ static bool so_q4_1_enabled() {
+@@ -42,6 +42,75 @@ static bool so_q4_1_enabled() {
      return enabled;
  }
  
@@ -1945,7 +1945,7 @@ index db292e1..f4266a2 100644
  int ggml_cuda_smallops_mode() {
      static const int mode = [] { const char * e = getenv("SMALLOPS"); return e ? atoi(e) : 15; }();
      return mode;
-@@ -334,10 +403,14 @@ static int so_next(const ggml_cgraph * cgraph, int j) {
+@@ -342,10 +411,14 @@ static int so_next(const ggml_cgraph * cgraph, int j) {
  // Plan for the Q4_U matmuls after node last if they are all that reads x: then x itself is not written, only its quantized form.
  static bool so_plan_weights(const ggml_cgraph * cgraph, const int last, const ggml_tensor * x, ggml_cuda_u4_plan & plan) {
      const int j = so_next(cgraph, last + 1);
@@ -1961,7 +1961,7 @@ index db292e1..f4266a2 100644
      int uses = 0;
      for (int k = last; k < j; ++k) {
          const ggml_tensor * t = cgraph->nodes[k];
-@@ -350,6 +423,81 @@ static bool so_plan_weights(const ggml_cgraph * cgraph, const int last, const gg
+@@ -358,6 +431,81 @@ static bool so_plan_weights(const ggml_cgraph * cgraph, const int last, const gg
      return uses == plan.n_reads;
  }
  
@@ -2043,7 +2043,7 @@ index db292e1..f4266a2 100644
  //
  // attention
  //
-@@ -393,21 +541,62 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
+@@ -401,22 +549,63 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
      const int n_rows    = qkv.n_rows;
      const int n_batches = K->ne[1]/SO_NB;
      // Long-context: 8 query rows per block halve K/V loads/unpack when the old schedule filled 160
@@ -2056,10 +2056,12 @@ index db292e1..f4266a2 100644
      const int  ref_groups = 2*((n_rows + SO_W - 1)/SO_W);
 +    const bool kq4 = K->type == GGML_TYPE_Q4_1;
 +    const bool vq4 = V->type == GGML_TYPE_Q4_1;
-+    const bool q8blk = so_q8_attn_enabled(kq4);
++    const bool q8blk = so_q8_attn_enabled(kq4, ctx.device);
      const bool attn_w8 = w8_enabled && n_rows % 8 == 0 && n_batches >= 120 && ref_groups*n_batches >= 480;
-     const bool w16_enabled = [] { const char * e = getenv("GLIMMER_Q8_W16"); return !e || atoi(e) != 0; }();
--    const bool q8blk_w16 = w16_enabled && so_q8_attn_enabled(K->type == GGML_TYPE_Q4_1) && n_rows >= 64 && n_rows % 16 == 0 && n_batches >= 120;
+-    // GLIMMER_Q8_W16 defaults off; explicit nonzero enables W=16.
++    // GLIMMER_Q8_W16 defaults off on measured sm_89; explicit nonzero enables W=16.
+     const bool w16_enabled = [] { const char * e = getenv("GLIMMER_Q8_W16"); return e != nullptr && e[0] && atoi(e) != 0; }();
+-    const bool q8blk_w16 = w16_enabled && so_q8_attn_enabled(K->type == GGML_TYPE_Q4_1, ctx.device) && n_rows >= 64 && n_rows % 16 == 0 && n_batches >= 120;
 +    // GLIMMER_Q8_W16_MIN_ROWS (default 16): n_rows % 16 and n_batches gates below still apply.
 +    const int w16_min_rows = [] {
 +        const char * e = getenv("GLIMMER_Q8_W16_MIN_ROWS");
@@ -2110,18 +2112,18 @@ index db292e1..f4266a2 100644
      const half * mask_ptr = mask_free ? nullptr : (const half *) mask->data;
      const int32_t * kv_pos_ptr = mask_free ? (const int32_t *) kv_pos->data : nullptr;
      const int32_t * q_pos_ptr  = mask_free ? (const int32_t *) q_pos ->data : nullptr;
-@@ -418,10 +607,6 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
+@@ -427,10 +616,6 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
      ggml_cuda_pool_alloc<float>      parts(ctx.pool(), (size_t) n_chunks*n_heads*SO_D);
      ggml_cuda_pool_alloc<float2>     meta (ctx.pool(), (size_t) n_chunks*n_heads);
  
 -    const bool kq4 = K->type == GGML_TYPE_Q4_1;
 -    const bool vq4 = V->type == GGML_TYPE_Q4_1;
--    const bool q8blk = so_q8_attn_enabled(kq4);
+-    const bool q8blk = so_q8_attn_enabled(kq4, ctx.device);
 -
      const ggml_cuda_kernel_launch_params params(dim3((n_vec + 7)/8, 1, 1), dim3(256, 1, 1), 0, stream);
      const auto launch_qkv = [&](auto kc, auto vc, auto qc) {
          constexpr bool KQ = decltype(kc)::value;
-@@ -449,35 +634,90 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
+@@ -458,35 +643,90 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
          constexpr bool KQ = decltype(kc)::value;
          constexpr bool VQ = decltype(vc)::value;
          if (mask_free) {
@@ -2223,7 +2225,7 @@ index db292e1..f4266a2 100644
          } else if (attn_w8) {
              if (q8blk) {
                  ggml_cuda_kernel_launch(smallops_attn_q8blk<8, KQ, VQ>, params_a,
-@@ -501,6 +741,9 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
+@@ -510,6 +750,9 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
          }
      };
      const int kv_key = (kq4 ? 1 : 0) | (vq4 ? 2 : 0);
@@ -2233,7 +2235,7 @@ index db292e1..f4266a2 100644
      switch (kv_key) {
          case 0: launch_attn(std::false_type{}, std::false_type{}); break;
          case 1: launch_attn(std::true_type{},  std::false_type{}); break;
-@@ -512,10 +755,18 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
+@@ -521,10 +764,18 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
      if (m.gate && so_plan_weights(cgraph, m.last, m.out, plan) && plan.nu == SO_HEADS) {
          ggml_cuda_pool_alloc<char> act(ctx.pool(), ggml_cuda_u4_act_size(plan));
          const ggml_cuda_kernel_launch_params params_c(dim3((n_heads + 7)/8, 1, 1), dim3(32, 8, 1), 0, stream);
@@ -2256,7 +2258,7 @@ index db292e1..f4266a2 100644
          ggml_cuda_u4_launch(ctx, plan, act.ptr);
          return plan.last;
      }
-@@ -539,11 +790,20 @@ static int so_fuse_norms(ggml_backend_cuda_context & ctx, const ggml_cgraph * cg
+@@ -548,11 +799,20 @@ static int so_fuse_norms(ggml_backend_cuda_context & ctx, const ggml_cgraph * cg
          int lines;
          const u4_first first = ggml_cuda_u4_first(plan, lines);
          const ggml_cuda_kernel_launch_params params(dim3(plan.ncol + (lines + 32*plan.nu - 1)/(32*plan.nu), 1, 1), dim3(32, plan.nu, 1), 0, ctx.stream());
