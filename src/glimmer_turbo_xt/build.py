@@ -38,11 +38,14 @@ _BASE_CMAKE_FLAGS = (
 )
 
 _WINDOWS_PORTABLE_FLAGS = (
+    "-DGGML_AVX=ON",
+    "-DGGML_AVX2=ON",
     "-DGGML_AVX512=OFF",
     "-DGGML_AVX512_VBMI=OFF",
     "-DGGML_AVX512_VNNI=OFF",
     "-DGGML_AVX512_BF16=OFF",
     "-DGGML_AVX_VNNI=OFF",
+    "-DLLAMA_OPENSSL=OFF",
 )
 
 
@@ -217,14 +220,26 @@ def _collect_shared_libraries(
 def _cuda_runtime_dlls(cuda_home: Path | None, platform_key: str) -> dict[str, Path]:
     if platform_key != "windows" or cuda_home is None:
         return {}
-    bin_dir = cuda_home / "bin"
-    if not bin_dir.is_dir():
-        return {}
     found: dict[str, Path] = {}
-    for pattern in ("cudart64_*.dll", "cublas64_*.dll", "cublasLt64_*.dll"):
-        for path in sorted(bin_dir.glob(pattern)):
-            if path.is_file():
-                found.setdefault(path.name, path)
+    for directory in (cuda_home / "bin" / "x64", cuda_home / "bin"):
+        if not directory.is_dir():
+            continue
+        for pattern in ("cudart64_*.dll", "cublas64_*.dll", "cublasLt64_*.dll"):
+            for path in sorted(directory.glob(pattern)):
+                if path.is_file():
+                    found.setdefault(path.name, path)
+    lower_names = {name.lower() for name in found}
+    missing = [
+        family
+        for family in ("cudart64_", "cublas64_", "cublasLt64_")
+        if not any(name.startswith(family.lower()) for name in lower_names)
+    ]
+    if missing:
+        logger.warning(
+            "missing CUDA runtime DLL family/families %s under %s (checked bin/x64 and bin)",
+            ", ".join(f"{family}*.dll" for family in missing),
+            cuda_home,
+        )
     return found
 
 
