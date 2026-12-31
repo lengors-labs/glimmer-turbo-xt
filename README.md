@@ -172,8 +172,20 @@ You need:
 
 - Linux with an NVIDIA card of 24 GB. Tested on the RTX 3090 only. RTX 30 and newer should build, but the kernels are tuned
   for the 3090. AMD and WSL are untested.
-  For native Windows 11 there is an unofficial build by ApatheticMioz:
-  [glimmer-turbo-win](https://github.com/ApatheticMioz/glimmer-turbo-win). I have not checked its scripts or binaries.
+  Native Windows 11 support is **not yet validated** for this 15-patch stack. The build configuration includes portable AVX2 flags
+  (`GGML_NATIVE=OFF`, `GGML_AVX=ON`, `GGML_AVX2=ON`, AVX512/VBMI/VNNI/BF16 and AVX_VNNI off),
+  `-DLLAMA_OPENSSL=OFF` (no OpenSSL DLL dependency; HTTPS/TLS features in llama-server/llama-common are disabled on
+  Windows, while HTTP/local use is unaffected), CUDA runtime DLL staging from `<CUDA_HOME>/bin/x64` then
+  `<CUDA_HOME>/bin`, and the Windows mmap/WorkingSet reduction in `patches/windows/glimmer-windows-mmap.patch`
+  (adapted from ApatheticMioz/glimmer-turbo-win). ApatheticMioz also maintains an unofficial Windows build:
+  [glimmer-turbo-win](https://github.com/ApatheticMioz/glimmer-turbo-win).
+
+  Manual Windows validation checklist (pending for this stack):
+  1. Build from a clean checkout with `uv run glimmer-turbo-xt --from-source` (or `--from-source --arch 89`).
+  2. Check `dist\llama-server.exe --version` and `dist\llama-server.exe --list-devices`.
+  3. Load the exact INT4 model and DFlash-2 drafter with `--load-mode mmap`, q8_0 KV cache, and
+     `--spec-type draft-dflash`; confirm Q4_U is active in the server logs and WorkingSet is reduced (for example,
+     compare `Get-Process llama-server | Select-Object WorkingSet64` or Task Manager).
   For the TITAN RTX (Turing, RTX 20 generation) there is an unofficial, experimental Linux port by munggae-dev:
   [glimmer-turbo-sm75](https://github.com/munggae-dev/glimmer-turbo-sm75). I have not tested it.
 - A recent NVIDIA driver and the CUDA toolkit (tested with CUDA 13.5), plus `git`, `cmake`, `curl` and a C++ compiler
@@ -416,10 +428,10 @@ Stock caveats and A/B notes:
   (`-ctks`/`-ctvs`, `--spec-tree-n`/`--spec-tree-grow`, `--spec-draft-n-parallel`,
   `--spec-busy-max`, and all `--glimmer-*` flags including `--glimmer-kv-mode`);
   with `--stock` pass only flags that stock llama.cpp supports.
-- The Windows mmap/WorkingSet piece (#9), the Linux `O_DIRECT` loader
-  (`glimmer-dio-q4u.patch`), and the ported long-context draft-tree history
-  shortcut (removed; the baseline full-prefix history compare is kept) are not
-  included in this stack.
+- The Linux `O_DIRECT` loader (`glimmer-dio-q4u.patch`) and the ported long-context
+  draft-tree history shortcut (removed; the baseline full-prefix history compare is kept)
+  are not included in this stack. The Windows mmap/WorkingSet reduction is included
+  separately in `patches/windows/glimmer-windows-mmap.patch`.
 - `glimmer-turbo-xt` CLI/config defaults and the default `SPEC_TREE_GROW` are
   unchanged.
 
