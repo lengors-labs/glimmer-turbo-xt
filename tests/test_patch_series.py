@@ -29,6 +29,8 @@ SM89_PATCHES = [
     "patches/sm89/glimmer-runtime-flags.patch",
 ]
 RUNTIME_FLAGS_PATCH = "patches/sm89/glimmer-runtime-flags.patch"
+WINDOWS_PATCH = "patches/windows/glimmer-windows-mmap.patch"
+WINDOWS_PATCHES = [WINDOWS_PATCH]
 EXPECTED_PATCHES = [
     "patches/glimmer-turbo/glimmer-turbo.patch",
     "patches/glimmer-turbo/glimmer-w8-attn.patch",
@@ -36,6 +38,7 @@ EXPECTED_PATCHES = [
     "patches/glimmer-turbo/glimmer-chat-cache.patch",
     NEW_PATCH,
     *SM89_PATCHES,
+    *WINDOWS_PATCHES,
 ]
 PINNED_LLAMA_CPP_COMMIT = "e922afc6eaafefa3aafe1ef5a806643171b46841"
 UPSTREAM_REPOSITORY = "https://github.com/NevermindNilas/glimmer-turbo"
@@ -68,6 +71,9 @@ SM89_PATCH_ORIGINS = {
     "patches/sm89/glimmer-q4u-unsloth.patch": (SHAN_MX_REPOSITORY, SHAN_MX_Q4U_COMMIT),
     "patches/sm89/glimmer-opt3-prefill-4090.patch": (SHAN_MX_REPOSITORY, SHAN_MX_HEAD_COMMIT),
     RUNTIME_FLAGS_PATCH: (LOCAL_REPOSITORY, None),
+}
+WINDOWS_PATCH_ORIGINS = {
+    WINDOWS_PATCH: (APATHETIC_REPOSITORY, APATHETIC_V030_COMMIT),
 }
 
 
@@ -129,8 +135,11 @@ def test_every_patch_file_matches_manifest_hash_and_origin() -> None:
         if entry.path == NEW_PATCH:
             assert entry.origin.repository == LOCAL_REPOSITORY
             assert entry.origin.commit is None
-        elif entry.path in SM89_PATCH_ORIGINS:
-            expected_repository, expected_commit = SM89_PATCH_ORIGINS[entry.path]
+        elif entry.path in SM89_PATCH_ORIGINS or entry.path in WINDOWS_PATCH_ORIGINS:
+            expected_repository, expected_commit = {
+                **SM89_PATCH_ORIGINS,
+                **WINDOWS_PATCH_ORIGINS,
+            }[entry.path]
             assert entry.origin.repository == expected_repository
             assert entry.origin.commit == expected_commit
         else:
@@ -156,7 +165,7 @@ def test_sm89_evaluation_patches_are_appended_in_order_with_origins() -> None:
     series = load_patch_series(REPO_ROOT)
     entries = {entry.path: entry for entry in series.patches}
 
-    assert [entry.path for entry in series.patches][-len(SM89_PATCHES) :] == SM89_PATCHES
+    assert [entry.path for entry in series.patches][5 : 5 + len(SM89_PATCHES)] == SM89_PATCHES
     for path in SM89_PATCHES:
         entry = entries[path]
         assert entry.purpose is not None
@@ -166,6 +175,43 @@ def test_sm89_evaluation_patches_are_appended_in_order_with_origins() -> None:
         assert entry.origin.repository == expected_repository
         assert entry.origin.commit == expected_commit
         assert entry.sha256 == sha256_file(REPO_ROOT / path)
+
+
+def test_windows_mmap_patch_is_appended_with_origin_and_limited_scope() -> None:
+    series = load_patch_series(REPO_ROOT)
+    entries = {entry.path: entry for entry in series.patches}
+    assert [entry.path for entry in series.patches][-len(WINDOWS_PATCHES) :] == WINDOWS_PATCHES
+
+    entry = entries[WINDOWS_PATCH]
+    assert entry.purpose is not None
+    assert "mmap" in entry.purpose.lower()
+    assert entry.origin is not None
+    expected_repository, expected_commit = WINDOWS_PATCH_ORIGINS[WINDOWS_PATCH]
+    assert entry.origin.repository == expected_repository
+    assert entry.origin.commit == expected_commit
+    assert entry.sha256 == sha256_file(REPO_ROOT / WINDOWS_PATCH)
+
+    raw_series = json.loads((REPO_ROOT / "patches/series.json").read_text(encoding="utf-8"))
+    raw_entry = next(item for item in raw_series["patches"] if item["path"] == WINDOWS_PATCH)
+    assert raw_entry["may_conflict_with"] == ["src/llama-model.cpp"]
+
+    patch_text = (REPO_ROOT / WINDOWS_PATCH).read_text(encoding="utf-8")
+    files = [line[6:].strip() for line in patch_text.splitlines() if line.startswith("+++ b/")]
+    assert files == ["src/llama-model.cpp"]
+    assert len([line for line in patch_text.splitlines() if line.startswith("@@ ")]) == 3
+    for marker in (
+        "bool has_mapped_host_tensor = false;",
+        "prefer_no_host_mapping = act_gpu_layers >= n_layer_all + 1",
+        "for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != nullptr; "
+        "t = ggml_get_next_tensor(ctx, t))",
+        "ctx_bytes <= 4ull*1024*1024*1024",
+        "if (has_mapped_host_tensor) {",
+        "ml.mappings.clear();",
+        "releasing %zu mmap mappings, all tensors are in device buffers",
+    ):
+        assert marker in patch_text
+    assert "type_k_swa" not in patch_text
+    assert "create_memory" not in patch_text
 
 
 def _added_text(*paths: str) -> str:
@@ -753,8 +799,28 @@ def test_evaluation_toggle_documentation_and_notice_credit_ported_sources() -> N
         "Overrides below require `GLIMMER_OPT2=1`",
         "small-column (`ncol <= 32`)",
         "removed; the baseline full-prefix history compare is kept",
+        "patches/windows/glimmer-windows-mmap.patch",
+        "-DLLAMA_OPENSSL=OFF",
+        "HTTPS/TLS features",
+        "HTTP/local use is unaffected",
+        "<CUDA_HOME>/bin/x64",
+        "portable AVX2 flags",
+        "GGML_AVX=ON",
+        "GGML_AVX2=ON",
+        "not yet validated",
+        "Manual Windows validation checklist",
+        "uv run glimmer-turbo-xt --from-source",
+        r"dist\llama-server.exe --version",
+        r"dist\llama-server.exe --list-devices",
+        "--load-mode mmap",
+        "--spec-type draft-dflash",
+        "Q4_U",
+        "WorkingSet",
+        "ApatheticMioz/glimmer-turbo-win",
     ):
         assert snippet in readme
+    assert "Native Windows 11 builds are supported" not in readme
+    assert "Windows mmap/WorkingSet piece (#9)" not in readme
 
     for value in (
         "4183",
@@ -808,6 +874,16 @@ def test_evaluation_toggle_documentation_and_notice_credit_ported_sources() -> N
     assert "primary sm_89 tuning and KV-mode overrides also have CLI flags" in notice
     assert "not every experimental" in notice
     assert "toggle has a CLI flag" in notice
+    assert "patches/windows/glimmer-windows-mmap.patch" in notice
+    assert "adapted **directly** from the" in notice
+    assert "Windows mmap/WorkingSet reduction hunk" in notice
+    assert "adapted local ports of the ApatheticMioz patches vendored" in notice
+    assert "not via `shan-mx/glimmer-turbo-4090`" in notice
+    assert "-DLLAMA_OPENSSL=OFF" in notice
+    assert "HTTPS/TLS features" in notice
+    assert "bin/x64" in notice
+    assert "mmap/WorkingSet piece (#9)" not in notice
+    assert "v0.4.1 Windows build fixes" not in notice
     for commit in (
         APATHETIC_V030_COMMIT,
         APATHETIC_NOTHINK_COMMIT,
@@ -822,7 +898,7 @@ def test_evaluation_toggle_documentation_and_notice_credit_ported_sources() -> N
         PINNED_LLAMA_CPP_COMMIT,
     ):
         assert commit in notice
-    for path in SM89_PATCHES:
+    for path in (*SM89_PATCHES, *WINDOWS_PATCHES):
         assert path in notice
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -120,9 +121,20 @@ def test_build_cmake_flags_windows_with_cuda_paths() -> None:
         platform_key="windows",
     )
 
-    assert "-DGGML_AVX512=OFF" in flags
-    assert "-DGGML_AVX2=OFF" not in flags
-    assert flags[-2:] == [
+    assert flags == [
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DBUILD_SHARED_LIBS=ON",
+        "-DGGML_CUDA=ON",
+        "-DGGML_NATIVE=OFF",
+        "-DCMAKE_CUDA_ARCHITECTURES=89",
+        "-DGGML_AVX=ON",
+        "-DGGML_AVX2=ON",
+        "-DGGML_AVX512=OFF",
+        "-DGGML_AVX512_VBMI=OFF",
+        "-DGGML_AVX512_VNNI=OFF",
+        "-DGGML_AVX512_BF16=OFF",
+        "-DGGML_AVX_VNNI=OFF",
+        "-DLLAMA_OPENSSL=OFF",
         f"-DCMAKE_CUDA_COMPILER={nvcc}",
         f"-DCUDAToolkit_ROOT={cuda_home}",
     ]
@@ -361,6 +373,49 @@ def test_cuda_runtime_dlls(tmp_path: Path) -> None:
     assert build._cuda_runtime_dlls(tmp_path / "missing", "windows") == {}
     result = build._cuda_runtime_dlls(cuda_home, "windows")
     assert set(result) == {"cudart64_12.dll", "cublas64_12.dll", "cublasLt64_12.dll"}
+    assert result["cudart64_12.dll"] == bin_dir / "cudart64_12.dll"
+
+
+def test_cuda_runtime_dlls_warns_when_family_missing(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    cuda_home = tmp_path / "cuda"
+    bin_dir = cuda_home / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "cudart64_13.dll").write_text("", encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING, logger="glimmer_turbo_xt.build"):
+        result = build._cuda_runtime_dlls(cuda_home, "windows")
+
+    assert set(result) == {"cudart64_13.dll"}
+    warnings = [
+        record.getMessage() for record in caplog.records if record.levelno == logging.WARNING
+    ]
+    assert any(
+        "cublas64_*.dll" in message and "cublasLt64_*.dll" in message for message in warnings
+    )
+    assert all("cudart64_" not in message for message in warnings)
+
+
+def test_cuda_runtime_dlls_prefers_bin_x64_and_falls_back_to_bin(tmp_path: Path) -> None:
+    cuda_home = tmp_path / "cuda"
+    x64_dir = cuda_home / "bin" / "x64"
+    bin_dir = cuda_home / "bin"
+    x64_dir.mkdir(parents=True)
+    bin_dir.mkdir(parents=True, exist_ok=True)
+
+    for name in ("cudart64_13.dll", "cublasLt64_13.dll", "nvcc.exe"):
+        (x64_dir / name).write_text("", encoding="utf-8")
+    for name in ("cudart64_13.dll", "cublas64_13.dll", "cublasLt64_13.dll"):
+        (bin_dir / name).write_text("", encoding="utf-8")
+
+    result = build._cuda_runtime_dlls(cuda_home, "windows")
+
+    assert set(result) == {"cudart64_13.dll", "cublas64_13.dll", "cublasLt64_13.dll"}
+    assert result["cudart64_13.dll"] == x64_dir / "cudart64_13.dll"
+    assert result["cublasLt64_13.dll"] == x64_dir / "cublasLt64_13.dll"
+    assert result["cublas64_13.dll"] == bin_dir / "cublas64_13.dll"
 
 
 @pytest.mark.parametrize(
