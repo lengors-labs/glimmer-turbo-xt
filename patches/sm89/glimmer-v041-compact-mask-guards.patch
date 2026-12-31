@@ -1,0 +1,48 @@
+diff --git a/src/llama-kv-cache.cpp b/src/llama-kv-cache.cpp
+index c9b50c4..5ea8bea 100644
+--- a/src/llama-kv-cache.cpp
++++ b/src/llama-kv-cache.cpp
+@@ -1451,15 +1451,28 @@ static bool glimmer_q4_1_enabled() {
+ }
+ 
+ bool llama_kv_cache::can_use_compact_mask(const llama_ubatch & ubatch, bool flash_attn, bool causal_attn) const {
+-    // only the fused CUDA attention can read positions: layers with their cache in host memory need the dense mask
++    if (!flash_attn || !causal_attn || hparams.use_alibi || ubatch.is_pos_2d() || ubatch.tree_parent != nullptr) {
++        return false;
++    }
++    if (layers.empty()) {
++        return false;
++    }
++    // Only the fused CUDA smallops attention kernel reads packed compact masks,
++    // and it only supports device-resident Q8_0 KV caches (Q4_1 only when the
++    // opt-in long-context/concurrency evaluation stack enables it). Any host-memory
++    // KV layer (e.g. partial -ngl or -nkvo) or unsupported KV type (e.g. -ctk f16)
++    // must keep the dense F16 mask.
++    const bool q4_1_allowed = glimmer_q4_1_enabled();
+     for (const auto & layer : layers) {
+         if (!layer.k || !layer.v || !layer.k->buffer || !layer.v->buffer ||
+                 ggml_backend_buffer_is_host(layer.k->buffer) || ggml_backend_buffer_is_host(layer.v->buffer)) {
+             return false;
+         }
+-    }
+-    if (!flash_attn || !causal_attn || hparams.use_alibi || ubatch.is_pos_2d() || ubatch.tree_parent != nullptr) {
+-        return false;
++        const bool k_ok = layer.k->type == GGML_TYPE_Q8_0 || (q4_1_allowed && layer.k->type == GGML_TYPE_Q4_1);
++        const bool v_ok = layer.v->type == GGML_TYPE_Q8_0 || (q4_1_allowed && layer.v->type == GGML_TYPE_Q4_1);
++        if (!k_ok || !v_ok) {
++            return false;
++        }
+     }
+     if (n_stream != 1 || n_rot_k <= 0 || n_rot_v <= 0 ||
+         (swa_type != LLAMA_SWA_TYPE_NONE && swa_type != LLAMA_SWA_TYPE_STANDARD)) {
+@@ -1496,9 +1509,7 @@ bool llama_kv_cache::can_use_compact_mask(const llama_ubatch & ubatch, bool flas
+     // There is no cached shared-cell flag to go stale (see
+     // llama_kv_cells::has_unpackable_cell); set_input_attn_mask() additionally
+     // packs any cell/query that became unpackable as -1 rather than mis-attending.
+-    return !v_cells[0].has_unpackable_cell((uint32_t) GLIMMER_MASK_FREE_POS_LIMIT) &&
+-        (type_k() == GGML_TYPE_Q8_0 || type_k() == GGML_TYPE_Q4_1) &&
+-        (type_v() == GGML_TYPE_Q8_0 || type_v() == GGML_TYPE_Q4_1);
++    return !v_cells[0].has_unpackable_cell((uint32_t) GLIMMER_MASK_FREE_POS_LIMIT);
+ }
+ 
+ int32_t llama_kv_cache::get_n_swa() const {

@@ -1,0 +1,75 @@
+diff --git a/src/llama-q4u.h b/src/llama-q4u.h
+index 528eeb9..a699786 100644
+--- a/src/llama-q4u.h
++++ b/src/llama-q4u.h
+@@ -8,6 +8,7 @@
+ #include <atomic>
+ #include <cmath>
+ #include <cstdint>
++#include <cstdlib>
+ #include <cstring>
+ #include <functional>
+ #include <thread>
+@@ -31,18 +32,35 @@ static inline void q4u_parallel_for(int64_t n, const std::function<void(int64_t)
+     }
+ }
+ 
+-// true if all 8 scales are 1 and all 8 mins are equal in every block
++// LLAMA_Q4U_UNSLOTH=1: accept uniform Q4_K blocks with scale sc != 1 (e.g. Unsloth UD-Q4_K_XL /
++// DFlash Q4_K_M) and fold sc into the fp16 d when converting to Q4_U. Off by default for the
++// Meta INT4 GGUF evaluation (whose blocks all have sc == 1, where both modes are identical).
++static inline bool q4u_unsloth_enabled() {
++    static const bool enabled = [] {
++        const char * e = getenv("LLAMA_Q4U_UNSLOTH");
++        return e != nullptr && atoi(e) != 0;
++    }();
++    return enabled;
++}
++
++// true if all 8 scales are equal (sc == 1 by default, or any sc 0..63 with LLAMA_Q4U_UNSLOTH=1)
++// and all 8 mins are equal in every block
+ static inline bool q4u_is_uniform(const uint8_t * data, int64_t n_blocks) {
+     constexpr int64_t chunk = 1 << 15;
+     std::atomic<bool> ok{true};
+     q4u_parallel_for((n_blocks + chunk - 1)/chunk, [&](int64_t c) {
+         for (int64_t i = c*chunk; ok && i < std::min(n_blocks, (c + 1)*chunk); ++i) {
+-            const uint8_t * s = data + i*Q4K_BLOCK_SIZE + 4;
+-            const uint32_t  m = s[4] & 63;
++            const uint8_t * s  = data + i*Q4K_BLOCK_SIZE + 4;
++            const uint32_t  sc = s[0] & 63;
++            const uint32_t  m  = s[4] & 63;
+             uint32_t v[3];
+             memcpy(v, s, sizeof(v));
+             constexpr uint32_t all = 0x01010101u;
+-            if (v[0] != all || v[1] != all*((m >> 4) << 6 | m) || v[2] != all*((m & 15) << 4 | 1)) {
++            if (sc != 1 && !q4u_unsloth_enabled()) {
++                ok = false;
++            }
++            if (v[0] != all*((sc >> 4) << 6 | sc) || v[1] != all*((m >> 4) << 6 | m) ||
++                    v[2] != all*((m & 15) << 4 | (sc & 15))) {
+                 ok = false;
+             }
+         }
+@@ -51,12 +69,21 @@ static inline bool q4u_is_uniform(const uint8_t * data, int64_t n_blocks) {
+ }
+ 
+ // converts groups of 16 rows, data points to the first row, xq, xd and xm to the parts of the first group
++// folds uniform sc != 1 (LLAMA_Q4U_UNSLOTH=1) into fp16 d without changing the Q4_U layout
+ static inline void q4u_from_q4k(const uint8_t * data, int64_t nu, int64_t n_groups, uint32_t * xq, uint32_t * xd, uint8_t * xm) {
+     q4u_parallel_for(n_groups, [&](int64_t ig) {
+         for (int64_t i = 0; i < 16*nu; ++i) {
+             const int64_t   r = i/nu, u = i%nu;
+             const uint8_t * b = data + (ig*16*nu + i)*Q4K_BLOCK_SIZE;
+-            memcpy(&xd[(ig*nu + u)*16 + r], b, 4);
++            const uint32_t  sc = b[4] & 63;
++            if (sc == 1) {
++                memcpy(&xd[(ig*nu + u)*16 + r], b, 4);
++            } else {
++                ggml_fp16_t dm[2];
++                memcpy(dm, b, 4);
++                dm[0] = ggml_fp32_to_fp16(ggml_fp16_to_fp32(dm[0]) * (float) sc);
++                memcpy(&xd[(ig*nu + u)*16 + r], dm, 4);
++            }
+             xm[(ig*nu + u)*16 + r] = b[8] & 63;
+             for (int j = 0; j < 4; ++j) {
+                 uint32_t q[8];

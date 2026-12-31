@@ -1,0 +1,421 @@
+diff --git a/ggml/src/ggml-cuda/smallops-fattn.cuh b/ggml/src/ggml-cuda/smallops-fattn.cuh
+index 522672e..ee83701 100644
+--- a/ggml/src/ggml-cuda/smallops-fattn.cuh
++++ b/ggml/src/ggml-cuda/smallops-fattn.cuh
+@@ -1733,7 +1733,7 @@ static __global__ void smallops_attn_combine(
+ // (smallops.cu), and the combine kernel takes n_chunks as a parameter, so
+ // raising n_chunks cannot overflow a fixed buffer; the clamp to n_batches
+ // keeps every chunk non-empty (k_beg < k_end in the kernels).
+-static int so_attn_chunks(const int n_rows, const int n_batches, const int attn_w) {
++static int so_attn_chunks(const int n_rows, const int n_batches, const int attn_w, const int device_nsm = 0) {
+     if (n_batches <= 0) {
+         return 1;
+     }
+@@ -1741,16 +1741,23 @@ static int so_attn_chunks(const int n_rows, const int n_batches, const int attn_
+         const char * e = getenv("GLIMMER_SM86_CHUNKS");
+         return e == nullptr || atoi(e) != 0;
+     }();
++    static const bool dynamic_nsm = [] {
++        const char * e = getenv("GLIMMER_SM89_ATTN");
++        return e == nullptr || !e[0] || atoi(e) != 0; // measured default: on; device_nsm is nonzero only on active sm_89; explicit 0 disables
++    }();
++    // device_nsm is only passed for an sm_89 active device; any other device keeps the baseline 82-SM constants
++    const bool use_device_nsm = dynamic_nsm && device_nsm > 0;
++    const int nsm = use_device_nsm ? device_nsm : 82;
++    const int blocks_1w = use_device_nsm ? nsm : 80;
++    const int blocks_2w = use_device_nsm ? 2*nsm : 160;
+     if (!sm86_chunks || attn_w <= SO_W || attn_w == 8) {
+         // two blocks fit on an SM, but more chunks also mean more partial sums to write and add up
+         const int ref_groups = 2*((n_rows + SO_W - 1)/SO_W);
+-        const int blocks = ref_groups*n_batches >= 480 ? 160 : 80;
+-        // prompt batches (more than 32 rows) have more blocks than fit at once: keep the baseline minimum of
+-        // 5 chunks so the last round leaves fewer SMs idle.
++        const int blocks = ref_groups*n_batches >= 6*blocks_1w ? blocks_2w : blocks_1w;
+         return std::max(1, std::min(n_batches, std::max(5, blocks/ref_groups)));
+     }
+-    // RTX 3090: W=16 uses one block per SM. Decode splits the KV batches into 20 chunks;
+-    // W=8 keeps the upstream ref_groups rule above because Stage 1 showed 164-block chunking regresses W=8.
++    // W=16 uses one block per SM; scale decode/concurrency chunks with actual device SM count
++    // (82 SMs on RTX 3090 -> 20/164, 128 SMs on RTX 4090 -> 32/256).
+     const int groups = 2*((n_rows + attn_w - 1)/attn_w); // blocks per chunk, gridDim.y * gridDim.z
+     if (attn_w == 16) {
+         if (n_rows >= 256) {
+@@ -1765,20 +1772,20 @@ static int so_attn_chunks(const int n_rows, const int n_batches, const int attn_
+             return 1;
+         }
+         if (n_rows <= 128) {
+-            // decode and concurrency: 20 chunks, or more for the small row groups (at least 80 blocks)
+-            return std::max(1, std::min(n_batches, std::max(20, 80/groups)));
++            const int min_chunks = use_device_nsm ? std::max(20, nsm/4) : 20;
++            return std::max(1, std::min(n_batches, std::max(min_chunks, blocks_1w/groups)));
+         }
+-        return std::max(1, std::min(n_batches, (164 + groups - 1)/groups));
++        return std::max(1, std::min(n_batches, (2*nsm + groups - 1)/groups));
+     }
+-    const int target_blocks = 164;
++    const int target_blocks = 2*nsm;
+     const int n_chunks = (target_blocks + groups - 1)/groups;
+     return std::max(1, std::min(n_batches, n_chunks));
+ }
+ 
+ // Chunk count for the sparse per-row attention kernel: 32-cell halves are split so that the
+-// grid (n_chunks * n_rows * 2 warps) fills the 82 SMs with near-equal blocks per SM.
++// grid (n_chunks * n_rows * 2 warps) fills all device SMs with near-equal blocks per SM.
+ // GLIMMER_S1_CHUNKS fixes the chunk count and GLIMMER_S1_TARGET sets the target block count.
+-static int so_s1_chunks(const int n_rows, const int n_batches) {
++static int so_s1_chunks(const int n_rows, const int n_batches, const int device_nsm = 0) {
+     const int n_half = 2*n_batches;
+     if (n_half <= 0) {
+         return 1;
+@@ -1790,10 +1797,18 @@ static int so_s1_chunks(const int n_rows, const int n_batches) {
+     if (forced > 0) {
+         return std::max(1, std::min(n_half, forced));
+     }
+-    static const int target = [] {
++    // GLIMMER_S1_TARGET: unset uses the device-based default; an explicit value (including 0) overrides it
++    static const int target_env = [] {
+         const char * e = getenv("GLIMMER_S1_TARGET");
+-        return e && e[0] ? atoi(e) : 656;
++        return e && e[0] ? atoi(e) : -1;
++    }();
++    static const bool dynamic_nsm = [] {
++        const char * e = getenv("GLIMMER_SM89_ATTN");
++        return e == nullptr || !e[0] || atoi(e) != 0; // measured default: on; explicit 0 disables
+     }();
++    const bool use_device_nsm = dynamic_nsm && device_nsm > 0;
++    const int nsm = use_device_nsm ? device_nsm : 82;
++    const int target = target_env >= 0 ? target_env : (use_device_nsm ? 8*nsm : 656);
+     const int groups = 2*n_rows;
+     const int n_chunks = target / groups;
+     return std::max(1, std::min(n_half, n_chunks));
+diff --git a/ggml/src/ggml-cuda/smallops.cu b/ggml/src/ggml-cuda/smallops.cu
+index 33d16a9..5e8d28f 100644
+--- a/ggml/src/ggml-cuda/smallops.cu
++++ b/ggml/src/ggml-cuda/smallops.cu
+@@ -585,7 +585,12 @@ static int so_fuse_attn(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgr
+                             n_seqs_unq >= 4 && n_rows == n_seqs_unq && n_batches > 0 &&
+                             n_kv <= SO_S1_MAX_KV && n_rows <= SO_S1_MAX_ROWS;
+     const int     s1_batch = so_s1_batch();
+-    const int     n_chunks = s1_attn ? so_s1_chunks(n_rows, n_batches) : so_attn_chunks(n_rows, n_batches, attn_w);
++    // only pass the device SM count on an Ada Lovelace (sm_89) active device; other devices keep the baseline 82-SM chunks
++    const auto &  device_info = ggml_cuda_info();
++    const bool    device_ok = ctx.device >= 0 && ctx.device < device_info.device_count;
++    const int     device_nsm = device_ok &&
++        device_info.devices[ctx.device].cc == GGML_CUDA_CC_ADA_LOVELACE ? device_info.devices[ctx.device].nsm : 0;
++    const int     n_chunks = s1_attn ? so_s1_chunks(n_rows, n_batches, device_nsm) : so_attn_chunks(n_rows, n_batches, attn_w, device_nsm);
+     const int     s1_slot = n_swa > 0 ? 1 : 0;
+     // Host-side S1 prep cache: the compacted cell lists live in process-global __device__ scratch
+     // (smallops-fattn.cuh), so S1 still requires a single serialized CUDA context/stream. This cache
+@@ -797,7 +802,7 @@ static int so_fuse_norms(ggml_backend_cuda_context & ctx, const ggml_cgraph * cg
+     if (so_plan_weights(cgraph, m.last, m.out, plan) && !plan.lora_a) {
+         ggml_cuda_pool_alloc<char> act(ctx.pool(), ggml_cuda_u4_act_size(plan));
+         int lines;
+-        const u4_first first = ggml_cuda_u4_first(plan, lines);
++        const u4_first first = ggml_cuda_u4_first(plan, lines, ctx.device);
+         const ggml_cuda_kernel_launch_params params(dim3(plan.ncol + (lines + 32*plan.nu - 1)/(32*plan.nu), 1, 1), dim3(32, plan.nu, 1), 0, ctx.stream());
+         if (ggml_cuda_u4_s8_wants(plan)) {
+             const int ncg = ggml_cuda_u4_s8_ncg(plan.ncol);
+diff --git a/ggml/src/ggml-cuda/u4-kernels.cuh b/ggml/src/ggml-cuda/u4-kernels.cuh
+index 3969a36..accdd03 100644
+--- a/ggml/src/ggml-cuda/u4-kernels.cuh
++++ b/ggml/src/ggml-cuda/u4-kernels.cuh
+@@ -266,9 +266,14 @@ static __device__ __forceinline__ void u4_prefetch(const u4_first & f, const int
+     asm volatile("prefetch.global.L2 [%0];" :: "l"(f.mats.w[im] + (int64_t) tile*f.nu*2048 + line%per*U4_LINE));
+ }
+ 
++template <bool cs = false>
+ static __device__ __forceinline__ int4 u4_load(const int4 * p) { // bypasses L1: the weights are read once
+     int4 v;
+-    asm volatile("ld.global.cg.v4.b32 {%0,%1,%2,%3}, [%4];" : "=r"(v.x), "=r"(v.y), "=r"(v.z), "=r"(v.w) : "l"(p));
++    if constexpr (cs) {
++        asm volatile("ld.global.cs.v4.b32 {%0,%1,%2,%3}, [%4];" : "=r"(v.x), "=r"(v.y), "=r"(v.z), "=r"(v.w) : "l"(p));
++    } else {
++        asm volatile("ld.global.cg.v4.b32 {%0,%1,%2,%3}, [%4];" : "=r"(v.x), "=r"(v.y), "=r"(v.z), "=r"(v.w) : "l"(p));
++    }
+     return v;
+ }
+ 
+@@ -288,7 +293,7 @@ static __device__ __forceinline__ void u4_mma(int (&c)[4], const int4 & a, const
+ // swiglu: dst = silu(mat 0)*(mat 1), half of the nt tiles belong to each matrix.
+ // lora:   dst += lora_b*(lora_a*x), only with one matrix.
+ // clamp:  no effect on the result. It stops the compiler from keeping a pointer per load, which decides how many blocks fit into an SM.
+-template <int P, int ncg, int nt, int nw, int nv, bool clamp, bool swiglu, bool lora, bool part = false>
++template <int P, int ncg, int nt, int nw, int nv, bool clamp, bool swiglu, bool lora, bool part = false, bool cs = false>
+ static __global__ void __launch_bounds__(nw*nv*32) u4_mul_mat(
+         const __grid_constant__ u4_mats mats, const u4_act<P> * act, const float * lora_b, const float lora_scale, const int nu, const int ncol) {
+     extern __shared__ float shmem[];
+@@ -339,7 +344,7 @@ static __global__ void __launch_bounds__(nw*nv*32) u4_mul_mat(
+         for (int k = 0; k < nt; k++) {
+ #pragma unroll
+             for (int j = 0; j < 4; j++) {
+-                x[k][j] = u4_load(xq[k] + (int64_t) (clamp ? min(u, nu - 1) : u)*128 + j*32);
++                x[k][j] = u4_load<cs>(xq[k] + (int64_t) (clamp ? min(u, nu - 1) : u)*128 + j*32);
+             }
+         }
+ 
+diff --git a/ggml/src/ggml-cuda/u4.cu b/ggml/src/ggml-cuda/u4.cu
+index 6a3f2ee..ff2ed1a 100644
+--- a/ggml/src/ggml-cuda/u4.cu
++++ b/ggml/src/ggml-cuda/u4.cu
+@@ -59,10 +59,10 @@ struct u4_kernel {
+     int nbytes_shared;
+ };
+ 
+-template <int P, int ncg, int nt, int nw, int nv, bool clamp, bool swiglu, bool lora, bool part = false>
++template <int P, int ncg, int nt, int nw, int nv, bool clamp, bool swiglu, bool lora, bool part = false, bool cs = false>
+ static u4_kernel<P> u4_get_kernel() {
+     static const u4_kernel<P> k = [] {
+-        u4_kernel<P> r = { u4_mul_mat<P, ncg, nt, nw, nv, clamp, swiglu, lora, part>, ncg, (swiglu ? nt/2 : nt)*nv, nw*nv,
++        u4_kernel<P> r = { u4_mul_mat<P, ncg, nt, nw, nv, clamp, swiglu, lora, part, cs>, ncg, (swiglu ? nt/2 : nt)*nv, nw*nv,
+             std::max(1, (nw - 1)*nv*nt*ncg*4*32)*(int) sizeof(float) };
+         CUDA_CHECK(cudaFuncSetAttribute(r.fn, cudaFuncAttributeMaxDynamicSharedMemorySize, r.nbytes_shared));
+         return r;
+@@ -305,9 +305,210 @@ static u4_kernel<P> u4_select(const int ncol, const bool swiglu, const bool lora
+     }
+ }
+ 
++static int u4_env_int(const char * name, const int def) {
++    const char * e = getenv(name);
++    return e && e[0] ? atoi(e) : def;
++}
++
++// GLIMMER_SM89_U4: unset/empty = on for an active sm_89 device (measured default), 0 = off,
++// auto/nonzero = on (still device-gated). The device check uses the active CUDA device of the
++// context, not device 0; other architectures fall back.
++static bool u4_sm89_enabled(const int device) {
++    static const int mode = [] {
++        const char * e = getenv("GLIMMER_SM89_U4");
++        if (e == nullptr || !e[0]) {
++            return 1;
++        }
++        if (strcmp(e, "auto") == 0) {
++            return 1;
++        }
++        return atoi(e) != 0 ? 1 : 0;
++    }();
++    if (mode == 0) {
++        return false;
++    }
++    const auto & info = ggml_cuda_info();
++    if (device < 0 || device >= info.device_count) {
++        return false;
++    }
++    const auto & dev = info.devices[device];
++    return dev.cc == GGML_CUDA_CC_ADA_LOVELACE && dev.nsm > 0;
++}
++
++// Ada Lovelace / RTX 4090 (sm_89, 128 SMs, 72 MB L2) kernel selector with runtime tuning hooks.
++// Autotuned RTX 4090 schedules: SWIGLU=4 (nt=2,nw=1,nv=2 zero-sync), LORA=2 (nt=1,nw=3),
++// SMALL=2 (nt=1,nw=3), CS=1 (ld.global.cs evict-first to keep 43.4 MB SWA KV hot in 72 MB L2).
++// Evaluation default is on for active sm_89 devices; use GLIMMER_SM89_U4=0 to disable, and
++// GLIMMER_U4_{CS,SWIGLU,LORA,SMALL} for live A/B sweeps without recompiling.
++// GLIMMER_U4_CS=0 selects the matching non-.cs schedule in every branch (ncg==2,3,4).
++static u4_kernel<3> u4_select_sm89_p3(const int ncol, const bool swiglu, const bool lora, const int total_tiles) {
++    const int ncg = u4_ncg(ncol, swiglu, lora);
++    static const int  cfg_swiglu = u4_env_int("GLIMMER_U4_SWIGLU", 4);
++    static const int  cfg_lora   = u4_env_int("GLIMMER_U4_LORA",   2);
++    static const int  cfg_small  = u4_env_int("GLIMMER_U4_SMALL",  2);
++    static const bool use_cs     = u4_env_int("GLIMMER_U4_CS",     1) != 0;
++
++    if (swiglu) {
++        if (ncg == 2) {
++            const int c = cfg_swiglu >= 0 ? cfg_swiglu : 0;
++            if (use_cs) {
++                switch (c) {
++                    case 1:  return u4_get_kernel<3, 2, 2, 2, 1, true, true, false, false, true>();
++                    case 2:  return u4_get_kernel<3, 2, 2, 4, 1, true, true, false, false, true>();
++                    case 3:  return u4_get_kernel<3, 2, 4, 4, 1, true, true, false, false, true>();
++                    case 4:  return u4_get_kernel<3, 2, 2, 1, 2, true, true, false, false, true>();
++                    case 5:  return u4_get_kernel<3, 2, 2, 1, 1, true, true, false, false, true>();
++                    default: return u4_get_kernel<3, 2, 4, 2, 1, true, true, false, false, true>();
++                }
++            }
++            switch (c) {
++                case 1:  return u4_get_kernel<3, 2, 2, 2, 1, true, true, false>();
++                case 2:  return u4_get_kernel<3, 2, 2, 4, 1, true, true, false>();
++                case 3:  return u4_get_kernel<3, 2, 4, 4, 1, true, true, false>();
++                case 4:  return u4_get_kernel<3, 2, 2, 1, 2, true, true, false>();
++                case 5:  return u4_get_kernel<3, 2, 2, 1, 1, true, true, false>();
++                default: return u4_get_kernel<3, 2, 4, 2, 1, true, true, false>();
++            }
++        }
++        if (ncg == 4 && ncol <= 32) {
++            const int c = cfg_swiglu >= 0 ? cfg_swiglu : 0;
++            if (use_cs) {
++                switch (c) {
++                    case 1:  return u4_get_kernel<3, 4, 2, 2, 1, true, true, false, false, true>();
++                    case 3:  return u4_get_kernel<3, 4, 4, 4, 1, true, true, false, false, true>();
++                    case 4:  return u4_get_kernel<3, 4, 2, 1, 2, true, true, false, false, true>();
++                    default: return u4_get_kernel<3, 4, 4, 2, 1, true, true, false, false, true>();
++                }
++            }
++            switch (c) {
++                case 1:  return u4_get_kernel<3, 4, 2, 2, 1, true, true, false>();
++                case 3:  return u4_get_kernel<3, 4, 4, 4, 1, true, true, false>();
++                case 4:  return u4_get_kernel<3, 4, 2, 1, 2, true, true, false>();
++                default: return u4_get_kernel<3, 4, 4, 2, 1, true, true, false>();
++            }
++        }
++        return u4_select<3>(ncol, swiglu, lora);
++    }
++
++    if (lora) {
++        if (ncg == 2) {
++            const int c = cfg_lora >= 0 ? cfg_lora : 2; // nt=1, nw=3 -> 256/416 blocks on 128 SMs
++            if (use_cs) {
++                switch (c) {
++                    case 1:  return u4_get_kernel<3, 2, 1, 2, 1, false, false, true, false, true>();
++                    case 2:  return u4_get_kernel<3, 2, 1, 3, 1, false, false, true, false, true>();
++                    case 3:  return u4_get_kernel<3, 2, 1, 4, 1, false, false, true, false, true>();
++                    case 4:  return u4_get_kernel<3, 2, 1, 1, 1, false, false, true, false, true>();
++                    case 6:  return u4_get_kernel<3, 2, 2, 4, 1, false, false, true, false, true>();
++                    default: return u4_get_kernel<3, 2, 2, 3, 1, false, false, true, false, true>();
++                }
++            }
++            switch (c) {
++                case 1:  return u4_get_kernel<3, 2, 1, 2, 1, false, false, true>();
++                case 2:  return u4_get_kernel<3, 2, 1, 3, 1, false, false, true>();
++                case 3:  return u4_get_kernel<3, 2, 1, 4, 1, false, false, true>();
++                case 4:  return u4_get_kernel<3, 2, 1, 1, 1, false, false, true>();
++                case 6:  return u4_get_kernel<3, 2, 2, 4, 1, false, false, true>();
++                default: return u4_get_kernel<3, 2, 2, 3, 1, false, false, true>();
++            }
++        }
++        if (ncg == 4 && ncol <= 32) {
++            // GLIMMER_U4_LORA default is 2; a negative override falls back to nt=1, nw=4
++            // (fixes 3090 nt=3 wave stragglers on 128 SMs).
++            const int c = cfg_lora >= 0 ? cfg_lora : 3;
++            if (use_cs) {
++                switch (c) {
++                    case 2:  return u4_get_kernel<3, 4, 1, 3, 1, true, false, true, false, true>();
++                    case 3:  return u4_get_kernel<3, 4, 1, 4, 1, true, false, true, false, true>();
++                    case 5:  return u4_get_kernel<3, 4, 2, 2, 1, true, false, true, false, true>();
++                    case 6:  return u4_get_kernel<3, 4, 2, 4, 1, true, false, true, false, true>();
++                    default: return u4_get_kernel<3, 4, 3, 4, 1, true, false, true, false, true>();
++                }
++            }
++            switch (c) {
++                case 2:  return u4_get_kernel<3, 4, 1, 3, 1, true, false, true>();
++                case 3:  return u4_get_kernel<3, 4, 1, 4, 1, true, false, true>();
++                case 5:  return u4_get_kernel<3, 4, 2, 2, 1, true, false, true>();
++                case 6:  return u4_get_kernel<3, 4, 2, 4, 1, true, false, true>();
++                default: return u4_get_kernel<3, 4, 3, 4, 1, true, false, true>();
++            }
++        }
++        return u4_select<3>(ncol, swiglu, lora);
++    }
++
++    // Plain Q4_U matmuls: large output.weight (>=1024 tiles) already hits 905 GB/s; tune smaller projections (<1024 tiles)
++    const bool is_small = total_tiles > 0 && total_tiles < 1024;
++    if (ncg == 2) {
++        const int c = is_small ? (cfg_small >= 0 ? cfg_small : 2) : 0;
++        if (use_cs) {
++            switch (c) {
++                case 1:  return u4_get_kernel<3, 2, 1, 2, 1, false, false, false, false, true>();
++                case 2:  return u4_get_kernel<3, 2, 1, 3, 1, false, false, false, false, true>();
++                case 3:  return u4_get_kernel<3, 2, 1, 4, 1, false, false, false, false, true>();
++                case 4:  return u4_get_kernel<3, 2, 1, 1, 1, false, false, false, false, true>();
++                case 6:  return u4_get_kernel<3, 2, 2, 4, 1, false, false, false, false, true>();
++                default: return u4_get_kernel<3, 2, 2, 3, 1, false, false, false, false, true>();
++            }
++        }
++        switch (c) {
++            case 1:  return u4_get_kernel<3, 2, 1, 2, 1, false, false, false>();
++            case 2:  return u4_get_kernel<3, 2, 1, 3, 1, false, false, false>();
++            case 3:  return u4_get_kernel<3, 2, 1, 4, 1, false, false, false>();
++            case 4:  return u4_get_kernel<3, 2, 1, 1, 1, false, false, false>();
++            case 6:  return u4_get_kernel<3, 2, 2, 4, 1, false, false, false>();
++            default: return u4_get_kernel<3, 2, 2, 3, 1, false, false, false>();
++        }
++    }
++    if (ncg == 3 && is_small) {
++        const int c = cfg_small >= 0 ? cfg_small : 6;
++        if (use_cs) {
++            switch (c) {
++                case 3:  return u4_get_kernel<3, 3, 1, 4, 1, true, false, false, false, true>();
++                case 6:  return u4_get_kernel<3, 3, 2, 4, 1, true, false, false, false, true>();
++                default: return u4_get_kernel<3, 3, 4, 4, 1, true, false, false, false, true>();
++            }
++        }
++        switch (c) {
++            case 3:  return u4_get_kernel<3, 3, 1, 4, 1, true, false, false>();
++            case 6:  return u4_get_kernel<3, 3, 2, 4, 1, true, false, false>();
++            default: return u4_get_kernel<3, 3, 4, 4, 1, true, false, false>();
++        }
++    }
++    if (ncg == 4 && ncol <= 32) {
++        const int c = is_small ? (cfg_small >= 0 ? cfg_small : 3) : 0;
++        if (use_cs) {
++            switch (c) {
++                case 2:  return u4_get_kernel<3, 4, 1, 3, 1, true, false, false, false, true>();
++                case 3:  return u4_get_kernel<3, 4, 1, 4, 1, true, false, false, false, true>();
++                case 6:  return u4_get_kernel<3, 4, 2, 4, 1, true, false, false, false, true>();
++                default: return u4_get_kernel<3, 4, 2, 3, 1, true, false, false, false, true>();
++            }
++        }
++        switch (c) {
++            case 2:  return u4_get_kernel<3, 4, 1, 3, 1, true, false, false>();
++            case 3:  return u4_get_kernel<3, 4, 1, 4, 1, true, false, false>();
++            case 6:  return u4_get_kernel<3, 4, 2, 4, 1, true, false, false>();
++            default: return u4_get_kernel<3, 4, 2, 3, 1, true, false, false>();
++        }
++    }
++    return u4_select<3>(ncol, swiglu, lora);
++}
++
+ template <int P>
+-static u4_kernel<P> u4_select(const ggml_cuda_u4_plan & plan) {
+-    return plan.mats.n_units ? u4_get_kernel<P, 2, 4, 4, 1, true, false, false, true>() : u4_select<P>(plan.ncol, plan.swiglu, plan.lora_a != nullptr);
++static u4_kernel<P> u4_select(const ggml_cuda_u4_plan & plan, const int device) {
++    if (plan.mats.n_units) {
++        return u4_get_kernel<P, 2, 4, 4, 1, true, false, false, true>();
++    }
++    if constexpr (P == 3) {
++        if (u4_sm89_enabled(device) && plan.ncol <= 32) {
++            int total_tiles = 0;
++            for (int i = 0; i < (plan.swiglu ? 1 : plan.mats.n); ++i) {
++                total_tiles += plan.mats.tiles[i];
++            }
++            return u4_select_sm89_p3(plan.ncol, plan.swiglu, plan.lora_a != nullptr, total_tiles);
++        }
++    }
++    return u4_select<P>(plan.ncol, plan.swiglu, plan.lora_a != nullptr);
+ }
+ 
+ bool ggml_cuda_u4_supported(const ggml_tensor * op) {
+@@ -337,7 +538,7 @@ void ggml_cuda_u4_launch(ggml_backend_cuda_context & ctx, const ggml_cuda_u4_pla
+         return;
+     }
+     ggml_cuda_u4_dispatch(act, [&](auto * a, auto planes) {
+-        const auto k = u4_select<planes()>(plan);
++        const auto k = u4_select<planes()>(plan, ctx.device);
+         const int nsets = (plan.ncol + 8*k.ncg - 1)/(8*k.ncg);
+         int blocks = 0;
+         for (int i = 0; i < (plan.swiglu ? 1 : plan.mats.n); ++i) {
+@@ -349,11 +550,11 @@ void ggml_cuda_u4_launch(ggml_backend_cuda_context & ctx, const ggml_cuda_u4_pla
+     });
+ }
+ 
+-u4_first ggml_cuda_u4_first(const ggml_cuda_u4_plan & plan, int & lines) {
++u4_first ggml_cuda_u4_first(const ggml_cuda_u4_plan & plan, int & lines, const int device) {
+     static const int limit = [] { const char * env = getenv("GGML_CUDA_U4_PREFETCH"); return env ? atoi(env) : 2048; }();
+     u4_first f = { plan.mats, plan.swiglu, 0, 0, plan.nu };
+     ggml_cuda_u4_dispatch(nullptr, [&](auto *, auto planes) {
+-        f.units = u4_select<planes()>(plan).warps; // they split the units
++        f.units = u4_select<planes()>(plan, device).warps; // they split the units
+     });
+     for (int i = 0; i < plan.mats.n; ++i) {
+         f.tiles += plan.mats.tiles[i];
+diff --git a/ggml/src/ggml-cuda/u4.cuh b/ggml/src/ggml-cuda/u4.cuh
+index ecd2813..d021601 100644
+--- a/ggml/src/ggml-cuda/u4.cuh
++++ b/ggml/src/ggml-cuda/u4.cuh
+@@ -50,7 +50,7 @@ int      ggml_cuda_u4_planes   ();
+ size_t   ggml_cuda_u4_act_size (const ggml_cuda_u4_plan & plan); // bytes of the quantized activations
+ bool     ggml_cuda_u4_make_plan(const ggml_cgraph * cgraph, int i, ggml_cuda_u4_plan & plan);
+ void     ggml_cuda_u4_launch   (ggml_backend_cuda_context & ctx, const ggml_cuda_u4_plan & plan, const void * act);
+-u4_first ggml_cuda_u4_first    (const ggml_cuda_u4_plan & plan, int & lines); // GGML_CUDA_U4_PREFETCH: KiB, default 2048, 0 turns it off
++u4_first ggml_cuda_u4_first    (const ggml_cuda_u4_plan & plan, int & lines, int device = -1); // GGML_CUDA_U4_PREFETCH: KiB, default 2048, 0 turns it off
+ 
+ // calls fn(act, P) with the type of the activations in use
+ template <typename F>
