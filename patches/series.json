@@ -172,7 +172,7 @@
         "commit": "385d64bfa4605c51ccf90bac3214314465fc6e7e"
       },
       "sha256": "5fd99f487c1eacf13460b543b51d10ab5e677f4cb2e93a5440485bda3b080d3a",
-      "purpose": "Local adapted port of glimmer-v030-longctx: hybrid SWA/global KV cache types (-ctks/-ctvs), opt-in Q4_1 KV cache attention/kernels and Q8 blockwise attention/W16 kernels; mask-free hunks deduplicated against glimmer-mask-free-attn (no draft-tree history shortcut; Windows mmap/WorkingSet hunk excluded); measured sm_89 defaults: GLIMMER_Q8_ATTN on for active sm_89 only (device-gated; off on non-sm89), GLIMMER_Q8_W16 off; GLIMMER_LONGCTX, GLIMMER_MASKFREE_SKIP and S1 remain opt-in (Q4_1 requires GLIMMER_LONGCTX=1 or GLIMMER_CONCURRENCY=1).",
+      "purpose": "Local adapted port of glimmer-v030-longctx: hybrid SWA/global KV cache types (-ctks/-ctvs), opt-in Q4_1 KV cache attention/kernels and Q8 blockwise attention/W16 kernels; mask-free hunks deduplicated against glimmer-mask-free-attn (no draft-tree history shortcut; Windows mmap/WorkingSet hunk provided separately in patches/windows/glimmer-windows-mmap.patch); measured sm_89 defaults: GLIMMER_Q8_ATTN on for active sm_89 only (device-gated; off on non-sm89), GLIMMER_Q8_W16 off; GLIMMER_LONGCTX, GLIMMER_MASKFREE_SKIP and S1 remain opt-in (Q4_1 requires GLIMMER_LONGCTX=1 or GLIMMER_CONCURRENCY=1).",
       "may_conflict_with": [
         "common/arg.cpp",
         "common/common.cpp",
@@ -315,6 +315,18 @@
       "purpose": "Local glimmer-turbo-xt patch (not vendored upstream): add --glimmer-* CLI flags to common/arg.cpp for LM Studio 0.4.24+ per-model llama.cpp argument overrides, mapping to the GLIMMER_* runtime toggles via common_set_env (CLI accepts words auto/on/off/N; env uses 0/1/auto), including --glimmer-kv-mode longctx (q4_1 global / q8_0 SWA KV cache).",
       "may_conflict_with": [
         "common/arg.cpp"
+      ]
+    },
+    {
+      "path": "patches/windows/glimmer-windows-mmap.patch",
+      "origin": {
+        "repository": "https://github.com/ApatheticMioz/glimmer-turbo-win",
+        "commit": "385d64bfa4605c51ccf90bac3214314465fc6e7e"
+      },
+      "sha256": "52b9538ea225d7cf975c917c8e27683388f33cf827e317977e99b54129c7e5c7",
+      "purpose": "Windows mmap/WorkingSet reduction adapted from ApatheticMioz/glimmer-turbo-win commit 385d64b: avoid host mmap for small CPU input tensors when all repeating and output layers are on GPU, and release mappings after load only when no tensor remains host-mapped (retains mappings for partial CPU offload).",
+      "may_conflict_with": [
+        "src/llama-model.cpp"
       ]
     }
   ]
