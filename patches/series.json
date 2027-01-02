@@ -328,6 +328,24 @@
       "may_conflict_with": [
         "src/llama-model.cpp"
       ]
+    },
+    {
+      "path": "patches/gsq/glimmer-iq1m-mmq.patch",
+      "origin": {
+        "repository": "https://github.com/lengors-labs/glimmer-turbo-xt"
+      },
+      "sha256": "05259f51669bdf5679d522934d1d1b2e62bde9e0d06bc0e6c202b17fba61682d",
+      "purpose": "Local glimmer-turbo-xt opt-in IQ1_M MMQ (GLIMMER_IQ1M_MMQ=1, default off): adds an independent IQ1_M loader/configuration and reuses the existing q8_0_16 MMQ dot path; baseline IQ1_M behavior is unchanged when off.",
+      "may_conflict_with": [
+        "ggml/src/ggml-cuda/mmq-config-ampere.cuh",
+        "ggml/src/ggml-cuda/mmq-config.cuh",
+        "ggml/src/ggml-cuda/mmq-load-tiles.cuh",
+        "ggml/src/ggml-cuda/mmq.cu",
+        "ggml/src/ggml-cuda/mmq.cuh",
+        "ggml/src/ggml-cuda/quantize.cu",
+        "ggml/src/ggml-cuda/template-instances/generate_cu_files.py",
+        "ggml/src/ggml-cuda/template-instances/mmq-instance-iq1_m.cu"
+      ]
     }
   ]
 }
