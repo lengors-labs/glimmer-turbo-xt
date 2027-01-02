@@ -357,6 +357,17 @@
       "may_conflict_with": [
         "ggml/src/ggml-cuda/mmq-few.cu"
       ]
+    },
+    {
+      "path": "patches/gsq/glimmer-w16-prefill-fill.patch",
+      "origin": {
+        "repository": "https://github.com/lengors-labs/glimmer-turbo-xt"
+      },
+      "sha256": "f4d5b441cb00bec194a72f58214d5f6bbdef56fc253faa69c6ff35906fd02416",
+      "purpose": "Local glimmer-turbo-xt opt-in W16 prefill chunk fill schedule and W16 final s_vmax read sync fix (GLIMMER_W16_PREFILL_FILL=1, default off): adds host-side chunk selection in so_attn_chunks after the GLIMMER_SM86_PREFILL_CHUNKS override in the W16 n_rows>=256 prefill path, depending on the so_attn_chunks logic from patches/sm89/glimmer-sm89-4090.patch, picking the smallest chunk count up to 8 minimizing ceil(groups*chunks/nsm)/chunks; inserts __syncwarp() before the final s_vmax read after the active check in so_attn_q8blk_w16_impl (W16 opt-in path only, no W4/W8 change); only affects W16 prefill n_rows>=256 for the chunk schedule and returns the existing single-chunk schedule when off.",
+      "may_conflict_with": [
+        "ggml/src/ggml-cuda/smallops-fattn.cuh"
+      ]
     }
   ]
 }
