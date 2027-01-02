@@ -346,6 +346,17 @@
         "ggml/src/ggml-cuda/template-instances/generate_cu_files.py",
         "ggml/src/ggml-cuda/template-instances/mmq-instance-iq1_m.cu"
       ]
+    },
+    {
+      "path": "patches/gsq/glimmer-iq-sm89-tuning.patch",
+      "origin": {
+        "repository": "https://github.com/lengors-labs/glimmer-turbo-xt"
+      },
+      "sha256": "af59a1645b0eacf01f8d16214d5936aae54f71e1d3e3eceb6148d04378df838c",
+      "purpose": "Local glimmer-turbo-xt opt-in sm_89 IQ few-row MMQ tuning (GLIMMER_IQ_TUNING=1, default off): adds few-row MMQ for IQ2_XXS, IQ2_XS, IQ2_S and IQ3_XXS adapted from llama.cpp PR #36331, with the cheaper IQ sign arithmetic associated with PR #36354 folded into the new decoders; non-sm89 and default paths are unchanged.",
+      "may_conflict_with": [
+        "ggml/src/ggml-cuda/mmq-few.cu"
+      ]
     }
   ]
 }
