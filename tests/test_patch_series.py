@@ -31,6 +31,11 @@ SM89_PATCHES = [
 RUNTIME_FLAGS_PATCH = "patches/sm89/glimmer-runtime-flags.patch"
 WINDOWS_PATCH = "patches/windows/glimmer-windows-mmap.patch"
 WINDOWS_PATCHES = [WINDOWS_PATCH]
+GSQ_PATCHES = [
+    "patches/gsq/glimmer-iq1m-mmq.patch",
+    "patches/gsq/glimmer-iq-sm89-tuning.patch",
+    "patches/gsq/glimmer-w16-prefill-fill.patch",
+]
 EXPECTED_PATCHES = [
     "patches/glimmer-turbo/glimmer-turbo.patch",
     "patches/glimmer-turbo/glimmer-w8-attn.patch",
@@ -39,6 +44,7 @@ EXPECTED_PATCHES = [
     NEW_PATCH,
     *SM89_PATCHES,
     *WINDOWS_PATCHES,
+    *GSQ_PATCHES,
 ]
 PINNED_LLAMA_CPP_COMMIT = "e922afc6eaafefa3aafe1ef5a806643171b46841"
 UPSTREAM_REPOSITORY = "https://github.com/NevermindNilas/glimmer-turbo"
@@ -132,7 +138,7 @@ def test_every_patch_file_matches_manifest_hash_and_origin() -> None:
         assert entry.origin.repository != ""
         patch_text = patch_path.read_text(encoding="utf-8")
         assert patch_text.startswith("diff --git ")
-        if entry.path == NEW_PATCH:
+        if entry.path == NEW_PATCH or entry.path in GSQ_PATCHES:
             assert entry.origin.repository == LOCAL_REPOSITORY
             assert entry.origin.commit is None
         elif entry.path in SM89_PATCH_ORIGINS or entry.path in WINDOWS_PATCH_ORIGINS:
@@ -180,7 +186,9 @@ def test_sm89_evaluation_patches_are_appended_in_order_with_origins() -> None:
 def test_windows_mmap_patch_is_appended_with_origin_and_limited_scope() -> None:
     series = load_patch_series(REPO_ROOT)
     entries = {entry.path: entry for entry in series.patches}
-    assert [entry.path for entry in series.patches][-len(WINDOWS_PATCHES) :] == WINDOWS_PATCHES
+    assert [entry.path for entry in series.patches][
+        -len(WINDOWS_PATCHES) - len(GSQ_PATCHES) : -len(GSQ_PATCHES)
+    ] == WINDOWS_PATCHES
 
     entry = entries[WINDOWS_PATCH]
     assert entry.purpose is not None
@@ -711,6 +719,9 @@ def test_evaluation_toggle_documentation_and_notice_credit_ported_sources() -> N
         "GLIMMER_Q8_W16",
         "GLIMMER_Q8_W16_MIN_ROWS",
         "GLIMMER_W16_DBUF",
+        "GLIMMER_W16_PREFILL_FILL",
+        "GLIMMER_IQ1M_MMQ",
+        "GLIMMER_IQ_TUNING",
         "GLIMMER_MASKFREE_SKIP",
         "GLIMMER_S1_ATTN",
         "GLIMMER_S1_BATCH",
@@ -800,6 +811,9 @@ def test_evaluation_toggle_documentation_and_notice_credit_ported_sources() -> N
         "small-column (`ncol <= 32`)",
         "removed; the baseline full-prefix history compare is kept",
         "patches/windows/glimmer-windows-mmap.patch",
+        "patches/gsq/glimmer-w16-prefill-fill.patch",
+        "patches/gsq/glimmer-iq1m-mmq.patch",
+        "patches/gsq/glimmer-iq-sm89-tuning.patch",
         "-DLLAMA_OPENSSL=OFF",
         "HTTPS/TLS features",
         "HTTP/local use is unaffected",
@@ -900,6 +914,436 @@ def test_evaluation_toggle_documentation_and_notice_credit_ported_sources() -> N
         assert commit in notice
     for path in (*SM89_PATCHES, *WINDOWS_PATCHES):
         assert path in notice
+
+
+def test_gsq_rco_iq3_xxs_documentation_and_notice_attribution() -> None:
+    manifest = load_versions_manifest(REPO_ROOT)
+    gsq = manifest.models["muse-glimmer-1.5-gsq-rco-iq3-xxs"]
+    assert gsq.mmproj is not None
+
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    start = readme.index("## Model sets")
+    next_heading = readme.index("\n## ", start + 1)
+    section = readme[start:next_heading]
+    for role in ("target", "draft", "mmproj"):
+        spec = getattr(gsq, role)
+        assert spec is not None
+        assert spec.filename in section
+        assert spec.sha256 in section
+    for value in (
+        "muse-glimmer-1.5-gsq-rco-iq3-xxs",
+        gsq.repository,
+        gsq.revision,
+        "12,627,774,976",
+        "1,883,988,992",
+        "2,055,298,080",
+        "16.57 GB",
+        "~34 GB",
+        "muse-glimmer-1.5-int4",
+        "Apache-2.0",
+        "Usage policy",
+        "61/313",
+        "IQ4_XS",
+        "non-uniform",
+        "LLAMA_Q4U_UNSLOTH",
+        "~3.2k/2.7k/2.25k tok/s prefill at 32k/128k/262k",
+        "~5.8k/4.45k/3.38k",
+        "further optimization is required",
+        "evaluation plan",
+        "gsq-stock",
+        "gsq-patched",
+        "512/4096/16384",
+        "llama-perplexity",
+    ):
+        assert value.lower() in section.lower()
+    for snippet in (
+        "IQ1_M",
+        "MMQ",
+        "SM89",
+        "GLIMMER_IQ_TUNING",
+        "GLIMMER_W16_PREFILL_FILL",
+        "W16 prefill",
+        "--model muse-glimmer-1.5-gsq-rco-iq3-xxs --with-mmproj --run",
+        "--model muse-glimmer-1.5-int4",
+    ):
+        assert snippet.lower() in section.lower()
+
+    notice = (REPO_ROOT / "NOTICE.md").read_text(encoding="utf-8")
+    for role in ("target", "draft", "mmproj"):
+        spec = getattr(gsq, role)
+        assert spec is not None
+        assert spec.filename in notice
+    for snippet in (
+        "ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF",
+        gsq.revision,
+        "2604.18556",
+        "2605.00649",
+        "IST-DASLab/GSQ",
+        "IST-DASLab/RCO",
+        "Apache-2.0",
+        "usage policy",
+        "No model weights are included",
+        "DASLab",
+        "IST-DASLab",
+    ):
+        assert snippet.lower() in notice.lower()
+
+
+def test_gsq_patches_are_appended_with_local_origins_and_hashes() -> None:
+    series = load_patch_series(REPO_ROOT)
+    entries = {entry.path: entry for entry in series.patches}
+    assert len(series.patches) == 18
+    assert len(GSQ_PATCHES) == 3
+    assert [entry.path for entry in series.patches][-len(GSQ_PATCHES) :] == GSQ_PATCHES
+    for path in GSQ_PATCHES:
+        entry = entries[path]
+        assert entry.purpose is not None
+        assert "default off" in entry.purpose.lower()
+        assert entry.origin is not None
+        assert entry.origin.repository == LOCAL_REPOSITORY
+        assert entry.origin.commit is None
+        assert entry.sha256 == sha256_file(REPO_ROOT / path)
+        assert (REPO_ROOT / path).read_text(encoding="utf-8").startswith("diff --git ")
+        raw_series = json.loads((REPO_ROOT / "patches/series.json").read_text(encoding="utf-8"))
+        raw_entry = next(item for item in raw_series["patches"] if item["path"] == path)
+        assert raw_entry["may_conflict_with"]
+        assert all(
+            item.startswith(("ggml/", "src/", "tests/")) for item in raw_entry["may_conflict_with"]
+        )
+
+    fill_path = "patches/gsq/glimmer-w16-prefill-fill.patch"
+    fill_entry = entries[fill_path]
+    assert fill_entry.purpose is not None
+    assert "GLIMMER_W16_PREFILL_FILL=1" in fill_entry.purpose
+    assert "default off" in fill_entry.purpose.lower()
+    assert "so_attn_chunks" in fill_entry.purpose
+    assert "patches/sm89/glimmer-sm89-4090.patch" in fill_entry.purpose
+    assert "only affects W16 prefill n_rows>=256" in fill_entry.purpose
+    assert "__syncwarp()" in fill_entry.purpose
+    assert "so_attn_q8blk_w16_impl" in fill_entry.purpose
+    assert "no W4/W8 change" in fill_entry.purpose
+    raw_series = json.loads((REPO_ROOT / "patches/series.json").read_text(encoding="utf-8"))
+    raw_entry = next(item for item in raw_series["patches"] if item["path"] == fill_path)
+    assert raw_entry["may_conflict_with"] == ["ggml/src/ggml-cuda/smallops-fattn.cuh"]
+
+
+def test_gsq_patches_declare_default_off_runtime_toggles_and_scope() -> None:
+    patch_text = "\n".join((REPO_ROOT / path).read_text(encoding="utf-8") for path in GSQ_PATCHES)
+    expected_toggles = {
+        "GLIMMER_IQ1M_MMQ",
+        "GLIMMER_IQ_TUNING",
+        "GLIMMER_W16_PREFILL_FILL",
+    }
+    missing = sorted(toggle for toggle in expected_toggles if toggle not in patch_text)
+    assert not missing
+    assert patch_text.count("getenv(") >= 4
+    assert patch_text.count('getenv("GLIMMER_IQ1M_MMQ")') == 1
+    assert patch_text.count('getenv("GLIMMER_IQ_TUNING")') == 1
+    assert patch_text.count('getenv("GLIMMER_W16_PREFILL_FILL")') == 1
+    assert "default off" in patch_text.lower()
+    assert "PR #36331" in patch_text
+    assert "PR #36354" in patch_text
+    assert "PR #304" in patch_text
+
+    iq1m = _added_code("patches/gsq/glimmer-iq1m-mmq.patch")
+    assert "GGML_TYPE_IQ1_M" in iq1m
+    assert "mul_mat_q_case<GGML_TYPE_IQ1_M" in iq1m
+    assert "ggml_cuda_iq1m_mmq_enabled" in iq1m
+    assert "MMQ_Q8_1_DS_LAYOUT_D4" in patch_text
+    assert "ggml_cuda_mmq_load_tiles_iq1_m" in iq1m
+    assert "ggml_cuda_mmq_vec_dot_q8_0_16_q8_1_dp4a" in iq1m
+    assert "ggml_cuda_mmq_vec_dot_q8_0_16_q8_1_mma" in iq1m
+    assert "mmq-instance-iq1_m.cu" in patch_text
+    assert "DECL_MMQ_CASE(GGML_TYPE_IQ1_M);" in patch_text
+    assert '"GGML_TYPE_IQ1_S", "GGML_TYPE_IQ1_M"' in patch_text
+    assert "iq1s_grid_gpu nibbles are {0, 1, 2}" in patch_text
+    assert "8*nibble - 7" in patch_text
+    assert "8*nibble - 9" in patch_text
+    assert "open source but you must link" not in iq1m.lower()
+
+    iq = _added_code("patches/gsq/glimmer-iq-sm89-tuning.patch")
+    assert 'getenv("GLIMMER_IQ_TUNING")' in iq
+    assert "cc != GGML_CUDA_CC_ADA_LOVELACE" in iq
+    for type_name in (
+        "GGML_TYPE_IQ2_XXS",
+        "GGML_TYPE_IQ2_XS",
+        "GGML_TYPE_IQ2_S",
+        "GGML_TYPE_IQ3_XXS",
+    ):
+        assert type_name in iq
+    assert "mmq_few_vec_dot_iq2_xxs" in iq
+    assert "mmq_few_vec_dot_iq2_xs" in iq
+    assert "mmq_few_vec_dot_iq2_s" in iq
+    assert "mmq_few_vec_dot_iq3_xxs" in iq
+    assert "mmq_few_apply_signs4_iq" in iq
+    assert "case GGML_TYPE_IQ3_XXS: return 5;" in iq
+    assert "GLIMMER_IQ_TUNING=1" in patch_text
+
+    fill_patch_path = "patches/gsq/glimmer-w16-prefill-fill.patch"
+    fill_patch_text = (REPO_ROOT / fill_patch_path).read_text(encoding="utf-8")
+    fill = _added_code(fill_patch_path)
+    assert [
+        line[6:].strip() for line in fill_patch_text.splitlines() if line.startswith("+++ b/")
+    ] == ["ggml/src/ggml-cuda/smallops-fattn.cuh"]
+    assert "GLIMMER_W16_PREFILL_FILL=1" in fill_patch_text
+    assert 'getenv("GLIMMER_W16_PREFILL_FILL")' in fill
+    assert "return e != nullptr && e[0] && atoi(e) != 0;" in fill
+    assert "const int max_chunks = std::min(n_batches, 8);" in fill
+    assert "(groups + nsm - 1)/nsm" in fill
+    assert "(groups*c + nsm - 1)/nsm" in fill
+    assert "if (waves*best_chunks < best_waves*c)" in fill
+    assert "return std::max(1, std::min(n_batches, best_chunks));" in fill
+    assert "prefill_chunks" in fill_patch_text
+    assert 'getenv("GLIMMER_SM86_PREFILL_CHUNKS")' in fill_patch_text
+    assert "if (prefill_chunks > 0)" in fill_patch_text
+    assert "__global__" not in fill
+    assert "__syncwarp();" in fill
+    assert fill.count("__syncwarp();") == 1
+    assert len([line for line in fill_patch_text.splitlines() if line.startswith("@@ ")]) == 2
+    sync_hunk = fill_patch_text[: fill_patch_text.index("static int so_attn_chunks")]
+    assert "so_attn_q8blk_w16_impl" in sync_hunk
+    assert "+    __syncwarp();" in sync_hunk
+    sync_index = sync_hunk.index("+    __syncwarp();")
+    read_index = sync_hunk.index(" const float2 vm = s_vmax[warp][lane >> 2];", sync_index)
+    assert sync_index < read_index
+    assert sync_hunk.rfind("if (!active) {", 0, sync_index) != -1
+    assert fill_patch_text.count("const float2 vm = s_vmax[warp][lane >> 2];") == 1
+
+
+def test_gsq_spec_readme_and_notice_document_the_plan_and_provenance() -> None:
+    spec = (REPO_ROOT / "docs/gsq-rco-iq3-xxs-spec.md").read_text(encoding="utf-8")
+    for snippet in (
+        "muse-glimmer-1.5-gsq-rco-iq3-xxs",
+        "910b6e20c9764098ef08b708df2e2be98a3c8394",
+        "744d7b43e7b256047920671588dc3e6ad6fb23b99f5cc68e512cfc856c620762",
+        "e922afc6eaafefa3aafe1ef5a806643171b46841",
+        "GLIMMER_IQ1M_MMQ",
+        "GLIMMER_IQ_TUNING",
+        "GLIMMER_W16_PREFILL_FILL",
+        "GLIMMER_Q8_W16",
+        "patches/gsq/glimmer-iq1m-mmq.patch",
+        "patches/gsq/glimmer-iq-sm89-tuning.patch",
+        "patches/gsq/glimmer-w16-prefill-fill.patch",
+        "turing_mma_available",
+        "IQ1_M",
+        "SM89",
+        "PR #36331",
+        "PR #36354",
+        "PR #304",
+        "DFlash2",
+        "IQ4_XS",
+        "SPEC_TREE_N",
+        "SPEC_TREE_GROW",
+        "server",
+        "KV",
+        "VRAM",
+        "gsq-stock",
+        "gsq-patched",
+        "keep only measured wins",
+        "Not performed here",
+        "manual test matrix",
+        "ne11 < 64",
+        "ne11 >= 64",
+        "~3.2k/2.7k/2.25k tok/s prefill at 32k/128k/262k",
+        "~5.8k/4.45k/3.38k",
+        "further optimization is required",
+        "load smoke",
+        "default INT4 regression",
+        "single-toggle status",
+        "unmeasured candidate to revisit it",
+    ):
+        assert snippet.lower() in spec.lower()
+    spec_flat = _squash(spec).lower()
+    for snippet in (
+        "three retained gsq opt-in patches",
+        "15 existing patches followed by three `patches/gsq/` patches",
+        "all 18 must apply and reverse cleanly",
+        "all three are local",
+        "turing_mma_available` before the `ne11 < 64` fallback rule",
+        "dense large prefill `ne11 >= 64` uses mmq too",
+        "the `ne11 < 64` limitation applies only in non-turing fallback paths",
+        "the three patches are static-reviewed and patch-chain-checked",
+        "~-8% at 128k, ~-14% at 262k",
+        "the w16 prefill fill patch combines the default-off chunk schedule",
+        "`__syncwarp()` final `s_vmax` read fix",
+        "the `__syncwarp()` fix applies whenever the w16 opt-in path is active "
+        "(`glimmer_q8_w16=1`), even with `glimmer_w16_prefill_fill` unset/off",
+        "with the fill toggle off the chunk schedule is unchanged",
+        "w4/w8/non-w16 paths are unchanged",
+        "verify non-w16/default paths unchanged, with `glimmer_q8_w16=1` and fill off "
+        "the chunk schedule is unchanged but the w16 `__syncwarp()` fix is active",
+        "header-only change (`smallops-fattn.cuh`; no `.cu` file or new kernel)",
+        "2 chunks/128 blocks instead of 1 chunk/64 blocks",
+        "e.g. at `n_rows=512`/`nsm=82` it selects 5 chunks",
+        "`glimmer_sm89_attn` enabled (default) uses the actual sm count (`device_nsm`)",
+        "non-sm89 or `glimmer_sm89_attn=0` keeps baseline `nsm=82`",
+        "so_attn_chunks",
+        "so_attn_q8blk_w16_impl",
+        "patches/sm89/glimmer-sm89-4090.patch",
+    ):
+        assert snippet in spec_flat
+    for stale in (
+        "seven new `patches/gsq/` patches",
+        "all 22 must apply and reverse cleanly",
+        "seven new opt-in patches",
+        "all seven are local",
+        "the seventh gsq patch",
+        "the sixth gsq patch",
+        "deferred optimization backlog",
+    ):
+        assert stale not in spec.lower()
+
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    for snippet in (
+        "docs/gsq-rco-iq3-xxs-spec.md",
+        "patches/gsq/",
+        "18-patch series",
+        "GLIMMER_IQ1M_MMQ",
+        "GLIMMER_IQ_TUNING",
+        "GLIMMER_W16_PREFILL_FILL",
+        "GLIMMER_Q8_W16",
+        "patches/gsq/glimmer-iq1m-mmq.patch",
+        "patches/gsq/glimmer-iq-sm89-tuning.patch",
+        "patches/gsq/glimmer-w16-prefill-fill.patch",
+        "turing_mma_available",
+        "PR #36331",
+        "PR #36354",
+        "ne11 < 64",
+        "ne11 >= 64",
+        "manual test matrix",
+        "~3.2k/2.7k/2.25k tok/s prefill at 32k/128k/262k",
+        "~5.8k/4.45k/3.38k",
+        "further optimization is required",
+        "unmeasured candidate to revisit",
+    ):
+        assert snippet in readme
+    readme_flat = _squash(readme).lower()
+    for snippet in (
+        "three independent, default-off `patches/gsq/*.patch` options",
+        "all three retained gsq toggles default off",
+        "`ggml_cuda_should_use_mmq` already returns true via `turing_mma_available` "
+        "before the `ne11 < 64` fallback rule",
+        "dense large prefill `ne11 >= 64` uses mmq too once iq1_m is enabled",
+        "the `ne11 < 64` limitation applies only in non-turing fallback paths",
+        "the patch does not change the mmq-vs-cublas selection policy itself",
+        "`__syncwarp()`",
+        "s_vmax",
+        "the `__syncwarp()` fix applies whenever the w16 opt-in path is active "
+        "(`glimmer_q8_w16=1`), even with `glimmer_w16_prefill_fill` unset/off",
+        "the chunk schedule is unchanged with fill off",
+        "w4/w8/non-w16 paths are unchanged",
+        "non-w16/default behavior is unchanged",
+        "header-only change (`smallops-fattn.cuh`; no `.cu` file or new kernel)",
+        "2 chunks/128 blocks instead of 1 chunk/64 blocks",
+        "`glimmer_sm86_prefill_chunks=n>0` still overrides",
+        "capped at 8 chunks",
+        "unmeasured candidate to revisit",
+        "`glimmer_sm89_attn` enabled (default) uses the actual sm count (`device_nsm`)",
+        "non-sm89 or `glimmer_sm89_attn=0` keeps baseline `nsm=82`",
+        "so_attn_chunks",
+        "patches/sm89/glimmer-sm89-4090.patch",
+    ):
+        assert snippet in readme_flat
+    for stale in (
+        "seven independent, default-off `patches/gsq/*.patch` experiments",
+        "all seven new toggles default off",
+    ):
+        assert stale not in readme_flat
+
+    notice = (REPO_ROOT / "NOTICE.md").read_text(encoding="utf-8")
+    for snippet in (
+        "patches/gsq/glimmer-iq1m-mmq.patch",
+        "patches/gsq/glimmer-iq-sm89-tuning.patch",
+        "patches/gsq/glimmer-w16-prefill-fill.patch",
+        "form an 18-patch",
+        "GLIMMER_W16_PREFILL_FILL=1",
+        "GLIMMER_Q8_W16=1",
+        "turing_mma_available",
+        "llama.cpp/pull/36331",
+        "llama.cpp/pull/36354",
+        "llama.cpp/pull/304",
+        "AGPL-3.0-only",
+        "f2d9df75f4d7a26a40f65b5536f0e198a5543bc4",
+        "54b9eec909ba1069d04c210bcd65e2bcda9a5ab9",
+    ):
+        assert snippet in notice
+    notice_flat = _squash(notice).lower()
+    for snippet in (
+        "the three patches under `patches/gsq/`",
+        "the three new toggles default off",
+        "`ggml_cuda_should_use_mmq` returns true via `turing_mma_available` "
+        "before the `ne11 < 64` fallback rule",
+        "`ne11 >= 64` uses mmq too once iq1_m is enabled",
+        "the `ne11 < 64` limitation applies only in non-turing fallback paths",
+        "the patch does not change the mmq-vs-cublas selection policy",
+        "`__syncwarp()`",
+        "s_vmax[warp][lane >> 2]",
+        "applies whenever the w16 opt-in path is active (`glimmer_q8_w16=1`), "
+        "even with `glimmer_w16_prefill_fill` unset/off",
+        "the chunk schedule is unchanged with fill off",
+        "w4/w8/non-w16 paths are unchanged",
+        "header-only change (`smallops-fattn.cuh`; no `.cu` file or new kernel)",
+        "2 chunks/128 blocks instead of 1 chunk/64 blocks",
+        "active sm_89 with `glimmer_sm89_attn` enabled (default) uses `device_nsm`",
+        "non-sm89 or `glimmer_sm89_attn=0` keeps baseline `nsm=82`",
+        "so_attn_q8blk_w16_impl",
+        "so_attn_chunks",
+        "patches/sm89/glimmer-sm89-4090.patch",
+    ):
+        assert snippet in notice_flat
+    for stale in (
+        "the seven patches under `patches/gsq/`",
+        "the seven new toggles default off",
+    ):
+        assert stale not in notice_flat
+
+
+def _removed_reference_tokens() -> list[str]:
+    pieces = (
+        ("glimmer-", "q8-", "fused-act.patch"),
+        ("glimmer-", "mixed-", "fusion.patch"),
+        ("glimmer-", "dflash-", "partial-", "iq4xs.patch"),
+        ("glimmer-", "iq3-", "repack.patch"),
+        ("GLIMMER_", "Q8_", "FUSION"),
+        ("GLIMMER_", "MIXED_", "FUSION"),
+        ("GLIMMER_", "DFLASH_", "PARTIAL_", "IQ4XS"),
+        ("GLIMMER_", "IQ3_", "REPACK"),
+        ("iq3_", "r4"),
+        ("IQ3_", "R4"),
+    )
+    return ["".join(parts) for parts in pieces]
+
+
+def test_removed_gsq_experiment_references_are_absent() -> None:
+    removed = _removed_reference_tokens()
+    skipped_dirs = {
+        ".git",
+        ".venv",
+        "bench",
+        "__pycache__",
+        ".pytest_cache",
+        ".ruff_cache",
+        "dist",
+        ".glimmer",
+    }
+    suffixes = {".md", ".json", ".py", ".patch", ".toml", ".yml", ".yaml", ".txt"}
+    checked = 0
+    for path in REPO_ROOT.rglob("*"):
+        if not path.is_file() or path.suffix not in suffixes:
+            continue
+        if any(part in skipped_dirs for part in path.relative_to(REPO_ROOT).parts):
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        checked += 1
+        for token in removed:
+            assert token not in text, f"removed reference remains in {path.relative_to(REPO_ROOT)}"
+    assert checked > 0
+    assert sorted(path.name for path in (REPO_ROOT / "patches/gsq").glob("*.patch")) == sorted(
+        Path(path).name for path in GSQ_PATCHES
+    )
+    series = load_patch_series(REPO_ROOT)
+    assert [entry.path for entry in series.patches] == EXPECTED_PATCHES
+    assert len(series.patches) == 18
 
 
 def _git_environment() -> dict[str, str]:

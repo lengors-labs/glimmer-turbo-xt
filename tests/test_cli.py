@@ -268,6 +268,36 @@ def test_main_maps_named_model_defaults_and_strips_values(
     assert options.passthrough == ()
 
 
+def test_main_accepts_gsq_rco_model_set_with_mmproj(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    captured = _capture_pipeline(monkeypatch)
+    monkeypatch.setattr(cli, "configure_logging", lambda **kwargs: None)
+
+    assert (
+        cli.main(
+            [
+                "--model",
+                "muse-glimmer-1.5-gsq-rco-iq3-xxs",
+                "--with-mmproj",
+                "--run",
+                "--dry-run",
+                "--work-dir",
+                str(tmp_path / "work"),
+            ]
+        )
+        == 0
+    )
+
+    options = captured["options"]
+    assert isinstance(options, PipelineOptions)
+    assert options.model_name == "muse-glimmer-1.5-gsq-rco-iq3-xxs"
+    assert options.with_mmproj is True
+    assert options.run is True
+    assert options.dry_run is True
+
+
 def test_main_strips_llama_ref(monkeypatch: pytest.MonkeyPatch) -> None:
     captured = _capture_pipeline(monkeypatch)
     monkeypatch.setattr(cli, "configure_logging", lambda **kwargs: None)

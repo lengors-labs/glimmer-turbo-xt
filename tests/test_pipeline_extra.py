@@ -31,6 +31,7 @@ from glimmer_turbo_xt.manifests import (
     ReleaseAsset,
     ReleaseManifest,
     VersionsManifest,
+    load_versions_manifest,
 )
 from glimmer_turbo_xt.models import ModelsOutcome
 from glimmer_turbo_xt.pipeline import PipelineOptions, run_pipeline
@@ -38,6 +39,8 @@ from glimmer_turbo_xt.prebuilt import PrebuiltOutcome
 from glimmer_turbo_xt.source import SourceInfo
 from glimmer_turbo_xt.state import State, StateStore
 from glimmer_turbo_xt.tools import GpuInfo, Toolchain
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 class _RecordingConsole(Console):
@@ -637,6 +640,40 @@ def test_print_dry_run_models_errors_and_mmproj(tmp_path: Path) -> None:
         console=console,
     )
     assert "validate existing files or download missing files resumably" in out.getvalue()
+
+
+def test_print_dry_run_gsq_rco_model_set_with_mmproj(tmp_path: Path) -> None:
+    console, out = _console()
+    versions = load_versions_manifest(REPO_ROOT)
+    model_name = "muse-glimmer-1.5-gsq-rco-iq3-xxs"
+    gsq = versions.models[model_name]
+    assert gsq.mmproj is not None
+    work_dir = tmp_path / "work"
+    models_dir = work_dir / "models"
+
+    pipeline._print_dry_run(
+        options=PipelineOptions(
+            model_name=model_name,
+            with_mmproj=True,
+            run=True,
+        ),
+        work_dir=work_dir,
+        dist_dir=tmp_path / "dist",
+        mode="source",
+        asset=None,
+        versions=versions,
+        patch_count=0,
+        patch_paths=[],
+        console=console,
+    )
+
+    text = out.getvalue()
+    assert f"stage models: ensure model set '{model_name}' in {models_dir}" in text
+    assert f"  target: {gsq.target.filename} -> {models_dir / gsq.target.filename}" in text
+    assert f"  draft:  {gsq.draft.filename} -> {models_dir / gsq.draft.filename}" in text
+    assert f"  mmproj: {gsq.mmproj.filename} -> {models_dir / gsq.mmproj.filename}" in text
+    assert "validate existing files or download missing files resumably" in text
+    assert "stage run: launch llama-server with glimmer defaults" in text
 
 
 def test_validate_removal_path_protects_unsafe_paths(

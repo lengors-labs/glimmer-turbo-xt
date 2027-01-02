@@ -328,6 +328,46 @@
       "may_conflict_with": [
         "src/llama-model.cpp"
       ]
+    },
+    {
+      "path": "patches/gsq/glimmer-iq1m-mmq.patch",
+      "origin": {
+        "repository": "https://github.com/lengors-labs/glimmer-turbo-xt"
+      },
+      "sha256": "05259f51669bdf5679d522934d1d1b2e62bde9e0d06bc0e6c202b17fba61682d",
+      "purpose": "Local glimmer-turbo-xt opt-in IQ1_M MMQ (GLIMMER_IQ1M_MMQ=1, default off): adds an independent IQ1_M loader/configuration and reuses the existing q8_0_16 MMQ dot path; baseline IQ1_M behavior is unchanged when off.",
+      "may_conflict_with": [
+        "ggml/src/ggml-cuda/mmq-config-ampere.cuh",
+        "ggml/src/ggml-cuda/mmq-config.cuh",
+        "ggml/src/ggml-cuda/mmq-load-tiles.cuh",
+        "ggml/src/ggml-cuda/mmq.cu",
+        "ggml/src/ggml-cuda/mmq.cuh",
+        "ggml/src/ggml-cuda/quantize.cu",
+        "ggml/src/ggml-cuda/template-instances/generate_cu_files.py",
+        "ggml/src/ggml-cuda/template-instances/mmq-instance-iq1_m.cu"
+      ]
+    },
+    {
+      "path": "patches/gsq/glimmer-iq-sm89-tuning.patch",
+      "origin": {
+        "repository": "https://github.com/lengors-labs/glimmer-turbo-xt"
+      },
+      "sha256": "af59a1645b0eacf01f8d16214d5936aae54f71e1d3e3eceb6148d04378df838c",
+      "purpose": "Local glimmer-turbo-xt opt-in sm_89 IQ few-row MMQ tuning (GLIMMER_IQ_TUNING=1, default off): adds few-row MMQ for IQ2_XXS, IQ2_XS, IQ2_S and IQ3_XXS adapted from llama.cpp PR #36331, with the cheaper IQ sign arithmetic associated with PR #36354 folded into the new decoders; non-sm89 and default paths are unchanged.",
+      "may_conflict_with": [
+        "ggml/src/ggml-cuda/mmq-few.cu"
+      ]
+    },
+    {
+      "path": "patches/gsq/glimmer-w16-prefill-fill.patch",
+      "origin": {
+        "repository": "https://github.com/lengors-labs/glimmer-turbo-xt"
+      },
+      "sha256": "f4d5b441cb00bec194a72f58214d5f6bbdef56fc253faa69c6ff35906fd02416",
+      "purpose": "Local glimmer-turbo-xt opt-in W16 prefill chunk fill schedule and W16 final s_vmax read sync fix (GLIMMER_W16_PREFILL_FILL=1, default off): adds host-side chunk selection in so_attn_chunks after the GLIMMER_SM86_PREFILL_CHUNKS override in the W16 n_rows>=256 prefill path, depending on the so_attn_chunks logic from patches/sm89/glimmer-sm89-4090.patch, picking the smallest chunk count up to 8 minimizing ceil(groups*chunks/nsm)/chunks; inserts __syncwarp() before the final s_vmax read after the active check in so_attn_q8blk_w16_impl (W16 opt-in path only, no W4/W8 change); only affects W16 prefill n_rows>=256 for the chunk schedule and returns the existing single-chunk schedule when off.",
+      "may_conflict_with": [
+        "ggml/src/ggml-cuda/smallops-fattn.cuh"
+      ]
     }
   ]
 }

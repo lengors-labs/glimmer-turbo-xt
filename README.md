@@ -191,7 +191,7 @@ You need:
 - A recent NVIDIA driver and the CUDA toolkit (tested with CUDA 13.5), plus `git`, `cmake`, `curl` and a C++ compiler
   - Arch: `sudo pacman -S --needed cuda cmake git base-devel`
   - Ubuntu: install CUDA from [NVIDIA](https://developer.nvidia.com/cuda-downloads), then `sudo apt install build-essential cmake git curl`
-- About 19 GB of disk space
+- About 19 GB of disk space for the default INT4 set (the opt-in GSQ-RCO set adds ~16.57 GB; see Model sets)
 
 ```bash
 git clone https://github.com/NevermindNilas/glimmer-turbo && cd glimmer-turbo
@@ -299,6 +299,106 @@ and gitignored) and include the provenance metadata described above.
 - **Build fails:** the reason is in `build.log`. With less than 16 GB of RAM use `JOBS=2 ./install.sh`.
 - **Download stopped:** run `./install.sh` again, it continues where it left off.
 
+## Model sets
+
+The default model set remains `muse-glimmer-1.5-int4` (Meta INT4 target and DFlash-2
+draft), and existing Unsloth Q4_K support via `LLAMA_Q4U_UNSLOTH=1` is unchanged. The
+opt-in GSQ-RCO IQ3_XXS set is:
+
+### GSQ-RCO IQ3_XXS (`muse-glimmer-1.5-gsq-rco-iq3-xxs`)
+
+Repository `ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF`, pinned revision
+`910b6e20c9764098ef08b708df2e2be98a3c8394`:
+
+| Role | Filename | Size (bytes) | SHA-256 |
+|---|---|---:|---|
+| target | `Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS.gguf` | 12,627,774,976 | `744d7b43e7b256047920671588dc3e6ad6fb23b99f5cc68e512cfc856c620762` |
+| draft | `dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf` | 1,883,988,992 | `0293c28e24edb27727b0609e0bcf26a19dc1b9b3d19bdf5f34274e08a0be1745` |
+| mmproj (optional) | `mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf` | 2,055,298,080 | `8934867026bc5c3a34ae42a2fc56b122c30c4e3e8c6724c3ec5ab598371dc107` |
+
+- **License and credit:** the quantized weights inherit Apache-2.0 and
+  [Meta's usage policy](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B/blob/main/USAGE_POLICY.md)
+  from `Muse-Glimmer-1.5-30B`. GSQ and RCO were developed by the Deep Algorithms and
+  Systems Lab (DASLab, GitHub IST-DASLab) at ISTA:
+  [GSQ paper](https://arxiv.org/abs/2604.18556) / [code](https://github.com/IST-DASLab/GSQ),
+  [RCO paper](https://arxiv.org/abs/2605.00649) / [code](https://github.com/IST-DASLab/RCO).
+  Model weights are not included in this repository.
+- **Run:** `uv run glimmer-turbo-xt --model muse-glimmer-1.5-gsq-rco-iq3-xxs --with-mmproj --run`
+  (omit `--with-mmproj` for text-only use; the Q8_0 mmproj is pinned as the optional
+  `mmproj` role).
+- **Disk usage:** these three GSQ files add ~16.57 GB (target 12.63 GB + draft 1.88 GB +
+  Q8_0 mmproj 2.06 GB) in the same models directory; keeping both INT4 and GSQ sets needs
+  ~34 GB, or use `--models-dir`/cleanup to separate them.
+- **Model-set reuse:** the last named model set and its `--with-mmproj` choice are
+  recorded in state and reused by a bare `--run`; pass `--model muse-glimmer-1.5-int4` to
+  switch back to the INT4 set. Pass `--with-mmproj` when selecting a set to include its
+  mmproj, or omit it for a text-only selection.
+- **Compatibility audit:** both files use the standard `muse-glimmer` architecture and
+  DFlash2 drafter supported by the pinned llama.cpp commit, so no patch port is needed
+  merely to load them. Most patches are quantization-agnostic. The GSQ target has 61/313
+  projection tensors at IQ3_XXS, an IQ4_XS output head, and only 4 Q4_K tensors; the
+  separate GSQ draft is a standard **non-uniform** Q4_K quant. The `Q4_U` loader leaves
+  both the target's Q4_K tensors and the draft on the normal Q4_K path unless
+  `LLAMA_Q4U_UNSLOTH=1` applies (which still requires uniform-in-block Q4_K with
+  `sc != 1`). With the retained GSQ toggles off, the Q4_U-only paths (`GLIMMER_U4_P2`,
+  `GLIMMER_SM89_U4`, `GLIMMER_U4_S8`, Q4_U fusions) and the Q4_U DFlash partial LM-head
+  are inactive. **GSQ-RCO IQ3_XXS performance is still far below INT4: current
+  ~3.2k/2.7k/2.25k tok/s prefill at 32k/128k/262k vs INT4 ~5.8k/4.45k/3.38k, and
+  further optimization is required.**
+- **Evaluation and benchmark plan (RTX 4090):** compare stock versus patched builds at
+  short, 32k, 128k and 262k contexts; record prefill, decode, acceptance and VRAM; write
+  raw JSON untracked under `bench/results/` with labels such as `gsq-stock` and
+  `gsq-patched` for `scripts/bench.py --compare gsq-stock gsq-patched`; run an accuracy
+  check with `llama-perplexity` using the same setup as the measured table above
+  (512/4096/16384 contexts, repository corpus, `-fa on`, `q8_0` KV); optionally cover long
+  context and multimodal (`--with-mmproj`) paths. Keep only measured wins.
+- **Optimization spec and retained options:** the full evaluation plan, applicability
+  matrix, and manual test matrix are in
+  [`docs/gsq-rco-iq3-xxs-spec.md`](docs/gsq-rco-iq3-xxs-spec.md). Three independent,
+  default-off `patches/gsq/*.patch` options are appended after the existing 15 patches
+  (18-patch series):
+  - `GLIMMER_IQ1M_MMQ=1` adds IQ1_M to the MMQ-supported types/configs
+    (`patches/gsq/glimmer-iq1m-mmq.patch`). On sm_89/Turing-MMA devices
+    `ggml_cuda_should_use_mmq` already returns true via `turing_mma_available` before the
+    `ne11 < 64` fallback rule, so dense large prefill `ne11 >= 64` uses MMQ too once
+    IQ1_M is enabled; the `ne11 < 64` limitation applies only in non-Turing fallback
+    paths. The patch does not change the MMQ-vs-cuBLAS selection policy itself.
+  - `GLIMMER_IQ_TUNING=1` enables active sm_89 few-row MMQ for
+    IQ2_XXS/IQ2_XS/IQ2_S/IQ3_XXS (`patches/gsq/glimmer-iq-sm89-tuning.patch`); adapted
+    from llama.cpp PR #36331, with PR #36354 sign arithmetic folded into the new opt-in
+    decoders; non-sm89 and default paths stay unchanged.
+  - `GLIMMER_Q8_W16=1` with `GLIMMER_W16_PREFILL_FILL=1` enables the W16 prefill chunk
+    fill schedule and the W16-only final `s_vmax` `__syncwarp()` read fix
+    (`patches/gsq/glimmer-w16-prefill-fill.patch`) built on the `so_attn_chunks` logic
+    from `patches/sm89/glimmer-sm89-4090.patch`. `GLIMMER_Q8_W16` is an existing toggle
+    from the base 15-patch stack; the GSQ patch adds the opt-in fill schedule and the
+    W16 `__syncwarp()` fix. The chunk schedule only matters with `GLIMMER_Q8_W16=1`, Q8
+    attention active, and W16 prefill `n_rows >= 256`; default off returns the existing
+    single-chunk W16 schedule, and `GLIMMER_SM86_PREFILL_CHUNKS=N>0` still overrides.
+    Active sm_89 with `GLIMMER_SM89_ATTN` enabled (default) uses the actual SM count
+    (`device_nsm`); non-sm89 or `GLIMMER_SM89_ATTN=0` keeps baseline `nsm=82`, and it
+    selects the smallest chunk count up to 8 minimizing `ceil(groups*chunks/nsm)/chunks`;
+    at `n_rows=512` on an RTX 4090 this is 2 chunks/128 blocks instead of 1 chunk/64
+    blocks. The `__syncwarp()` fix applies whenever the W16 opt-in path is active
+    (`GLIMMER_Q8_W16=1`), even with `GLIMMER_W16_PREFILL_FILL` unset/off; the chunk
+    schedule is unchanged with fill off and W4/W8/non-W16 paths are unchanged.
+    Header-only change (`smallops-fattn.cuh`; no `.cu` file or new kernel); still
+    requires manual nvcc compile, PPL/logit parity, and 32k/128k/262k prefill A/B;
+    non-W16/default behavior is unchanged.
+
+  All three retained GSQ toggles default off. Locally, `GLIMMER_IQ_TUNING=1` and
+  `GLIMMER_IQ1M_MMQ=1` showed strong real ms/step wins and target PPL checks were within
+  noise (unverified local observations; re-measure before changing defaults).
+  `GLIMMER_W16_PREFILL_FILL=1` remains an unmeasured candidate to revisit
+  `GLIMMER_Q8_W16`, whose local long-context prefill regression (~-8% at 128k,
+  ~-14% at 262k) is consistent with 1-chunk underfill; keep `GLIMMER_Q8_W16` off until
+  measured. Keep only measured wins on RTX 4090 and do not treat the retained toggles as
+  validated until the manual test matrix and evaluation plan have run. Existing stack
+  evaluation topics — draft-tree/drafter toggles
+  (`SPEC_TREE_N`/`SPEC_TREE_GROW`/`--spec-draft-n-max`/`DRAFTOPT`) and
+  server/KV/VRAM experiments (`GLIMMER_LONGCTX`, `GLIMMER_CONCURRENCY`, Q8/Q4_1 KV,
+  chat cache, `--glimmer-*` flags) — remain documented in the spec.
+
 ## How it works
 
 - **Smaller, faster weights.** Every block of 256 weights in Meta's INT4 file uses a single scale and offset, but the format
@@ -331,10 +431,11 @@ output layer (averages and six main directions of its hidden state). They contai
 ## Limits
 
 - One request at a time gets the full speed. With `-np 2` or more the server falls back to plain drafts.
-- The fast paths are written for Muse Glimmer 1.5 INT4 with its DFlash2 drafter and a q8_0 cache. Other models and settings
-  run on normal llama.cpp code.
-- Images and video only got a quick test (one image, one short video, both read correctly). They need Meta's `mmproj` file, which
-  the installer does not download: `./run.sh --mmproj mmproj-Muse-Glimmer-1.5-30B-INT4.gguf --no-mmproj-offload`. This reads
+- The Q4_U-specific fast paths are written for Muse Glimmer 1.5 INT4 with its DFlash2 drafter and a q8_0 cache; other
+  quantizations such as GSQ-RCO IQ3_XXS use the compatible standard paths documented under Model sets.
+- Images and video only got a quick test (one image, one short video, both read correctly). They need an `mmproj` file;
+  the default INT4 installer does not download Meta's file, while the GSQ-RCO model set can fetch its Q8_0 mmproj with
+  `--with-mmproj`. For the INT4 file use `./run.sh --mmproj mmproj-Muse-Glimmer-1.5-30B-INT4.gguf --no-mmproj-offload`. This reads
   pictures on the CPU, which is slow (20 seconds for one image) but needs no extra VRAM.
 - The longest context tested on the real server was about 146,000 tokens.
 - 300 tokens per second is reached on some answers, not on average. Reading the weights once takes about 15 ms per step, so
@@ -441,7 +542,7 @@ Stock caveats and A/B notes:
 | `GLIMMER_SM89_U4` (default on active sm_89; explicit `0` disables; off on non-sm89) | Sm_89 tuned `u4_select` schedules and `ld.global.cs` evict-first weight loads for **small-column (`ncol <= 32`) Q4_U paths only**; prefill/large-column paths are unaffected. Only active on an sm_89 active device (other devices fall back); schedules target RTX 4090. | `--glimmer-sm89-u4`; `GLIMMER_U4_CS=0` disables `.cs` in all tuned branches (ncg 2/3/4); `GLIMMER_U4_SWIGLU`/`GLIMMER_U4_LORA`/`GLIMMER_U4_SMALL` default `4`/`2`/`2` (unrecognized numeric values use the branch's `default` schedule; negative `GLIMMER_U4_LORA` falls back to `2` on ncg 2 and `3` on ncg 4) |
 | `GLIMMER_SM89_ATTN` (default on active sm_89; explicit `0` disables; non-sm89 baseline) | Dynamic attention chunks scaled from the **actual SM count of the active sm_89 device** (non-sm89 `device_nsm=0` keeps baseline 82-SM chunking) | `--glimmer-sm89-attn`; `GLIMMER_SM86_CHUNKS=0` bypasses the W=16 chunk schedule and uses the generic lane formula (still device-SM-scaled when `GLIMMER_SM89_ATTN` is on; only relevant when Q8 attention W=16 is active); `GLIMMER_SM86_PREFILL_CHUNKS=N`; `GLIMMER_S1_CHUNKS=N`, `GLIMMER_S1_TARGET=N` (unset uses the device-based default; explicit `0` yields 1 chunk) |
 | `GLIMMER_Q8_ATTN` (default on active sm_89; off on non-sm89; explicit `0` disables) | Blockwise Q8 attention for Q8_0/Q4_1 KV caches; default is device-gated to an active sm_89 device. `auto` enables on active sm_89 or with Q4_1 KV; explicit `1`/nonzero enables on any device. | `--glimmer-q8-attn`; S1 and mask-free skip still require their own opt-in |
-| `GLIMMER_Q8_W16` (default off; explicit nonzero enables) | Q8 blockwise W=16 decode schedule (unmeasured/losing candidate on the measured stack) | `--glimmer-q8-w16`; `GLIMMER_Q8_W16_MIN_ROWS=N`; `GLIMMER_W16_DBUF=1`. W=16 requires Q8 attention to be active |
+| `GLIMMER_Q8_W16` (default off; explicit nonzero enables) | Q8 blockwise W=16 decode schedule (unmeasured/losing candidate on the measured stack; local long-context prefill regression is consistent with 1-chunk underfill, so `GLIMMER_W16_PREFILL_FILL=1` — chunk-fill schedule plus W16 `__syncwarp()` final `s_vmax` read fix — is an unmeasured candidate to revisit it) | `--glimmer-q8-w16`; `GLIMMER_Q8_W16_MIN_ROWS=N`; `GLIMMER_W16_DBUF=1` (only instantiated for Q4_1 K+V; no-op for Q8_0 KV); `GLIMMER_W16_PREFILL_FILL=1` (GSQ patch; default off; chunk schedule only W16 prefill `n_rows >= 256` with Q8 attention active, capped at 8 chunks, `GLIMMER_SM86_PREFILL_CHUNKS` still wins; the W16-only `__syncwarp()` final `s_vmax` read fix applies whenever `GLIMMER_Q8_W16=1`, even with fill off; W4/W8/non-W16 paths unchanged). W=16 requires Q8 attention to be active |
 | `GLIMMER_LONGCTX=1` (off) | Hybrid SWA/global KV cache types (`-ctks`/`-ctvs`), multi-sequence compact masks (also enabled by `GLIMMER_CONCURRENCY=1`), and opt-in Q4_1 KV cache support (Q4_1 requires `GLIMMER_LONGCTX=1` or `GLIMMER_CONCURRENCY=1`; an explicit `-ctk/-ctv q4_1` without either keeps the previous Q8_0-only baseline behavior) | `--glimmer-longctx`; `--glimmer-kv-mode longctx` sets `GLIMMER_LONGCTX=1` plus Q4_1 global / Q8_0 SWA cache types; `GLIMMER_MASKFREE_SKIP=1`/`auto` skips fully masked batches; `GLIMMER_S1_ATTN=1` enables S1 sparse decode (also needs Q8 attention + skip + `>=4` sequences); `GLIMMER_S1_BATCH=16\|32` |
 | `SPEC_TREE_GROW=0.01,0.03,0.06` (unmeasured retune candidate; not default) | 4090-retuned draft-tree growth; no patch needed | Current runner default remains `0.01,0.5,0.8,0.1` |
 | `GLIMMER_CONCURRENCY=1` (off) | Multi-slot speculative concurrency: draft slot cap, busy cutoff, draft sync/invalidation, single-sequence tree guards, prompt-cache atomicity, larger top-k row limit | `--spec-draft-n-parallel N` (`GLIMMER_DRAFT_NP`), `--spec-busy-max N` (`GLIMMER_SPEC_BUSY_MAX`) take effect only when `GLIMMER_CONCURRENCY=1`. When the busy limit is exceeded, a synced generating slot skipped from drafting loses its draft KV/state and does not resume speculation until a new prompt; pending drafts still verify. |
@@ -451,6 +552,8 @@ Stock caveats and A/B notes:
 | `GLIMMER_U4_S8=1` (off) | **Lossy** IMMA S8 prefill for Q4_U activations (strict parse): unset/`0`/invalid -> off; `1`/`auto` -> cols >=64; `2` -> cols >=32; `3` -> cols >=16 | `GLIMMER_U4_S8_NCG=4\|8` (exact values; `0`/empty/`auto`/invalid -> auto/8); `GLIMMER_U4_NCG8=1`/`auto`/`2` opts into the retuned NCG8 schedule (exact values; `0`/unset/invalid -> off) |
 | `GLIMMER_U4_P2=1` (see default row above) | Explicit opt-in value for the same opt-3 prefill path; on active sm_89 the default is already `auto` (>64 cols). | `GLIMMER_U4_P2_CHAIN=0` disables the fused ffn-down chain |
 | `LLAMA_Q4U_UNSLOTH=1` (off) | Q4_U load support for uniform Q4_K blocks with `sc != 1` (non-Meta GGUFs such as Unsloth UD-Q4_K_XL / DFlash Q4_K_M) | Non-Meta GGUF only: no effect on the pinned Meta INT4 model; leave unset for evaluation |
+| `GLIMMER_IQ1M_MMQ=1` (off) | GSQ-RCO option: adds IQ1_M to the MMQ-supported types/configs (`patches/gsq/glimmer-iq1m-mmq.patch`); on sm_89/Turing-MMA dense large prefill uses MMQ too via `turing_mma_available`; does not change the MMQ-vs-cuBLAS selection policy | Default off; baseline IQ1_M behavior unchanged when off; see Model sets and spec |
+| `GLIMMER_IQ_TUNING=1` (off) | GSQ-RCO option: active sm_89 few-row MMQ for IQ2_XXS/IQ2_XS/IQ2_S/IQ3_XXS (`patches/gsq/glimmer-iq-sm89-tuning.patch`); adapted from llama.cpp PR #36331 with PR #36354 sign arithmetic in the new opt-in decoders | Default off; non-sm89 and default paths unchanged; see Model sets and spec |
 
 ### Measured RTX 4090 results (locally measured, unverified)
 
@@ -520,6 +623,10 @@ GLIMMER_OPT2=1 GLIMMER_DFLASH_CONV_Q=q8_0 uv run glimmer-turbo-xt --run
 GLIMMER_NOTHINK_PARSER=1 uv run glimmer-turbo-xt --run
 SPEC_TREE_GROW=0.01,0.03,0.06 uv run glimmer-turbo-xt --run
 GLIMMER_Q8_W16=1 uv run glimmer-turbo-xt --run
+GLIMMER_Q8_W16=1 GLIMMER_W16_PREFILL_FILL=1 uv run glimmer-turbo-xt --run
+# GSQ-RCO IQ3_XXS retained opt-ins (default off)
+GLIMMER_IQ1M_MMQ=1 uv run glimmer-turbo-xt --run
+GLIMMER_IQ_TUNING=1 uv run glimmer-turbo-xt --run
 GLIMMER_MASKFREE_SKIP=1 uv run glimmer-turbo-xt --run
 GLIMMER_CONCURRENCY=1 uv run glimmer-turbo-xt --run -- -np 2 --kv-unified --spec-draft-n-parallel 2 --spec-busy-max 2
 # S1 requires >=4 concurrent sequences; single CUDA context/stream only
@@ -560,6 +667,7 @@ the sync as a pull request.
 
 ## License
 
-MIT, like llama.cpp (`LICENSE`, `LICENSE.llama.cpp`). The model is not included: it is downloaded from
-[Meta's page](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF) under Apache 2.0 with Meta's usage policy.
-This project is not affiliated with Meta or with llama.cpp.
+MIT, like llama.cpp (`LICENSE`, `LICENSE.llama.cpp`). Model weights are not included: the
+default set comes from Meta's page and the optional GSQ-RCO IQ3_XXS set from IST-DASLab,
+under Apache 2.0 and Meta's usage policy (see Model sets). This project is not affiliated
+with Meta, IST-DASLab, or llama.cpp.

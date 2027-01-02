@@ -28,6 +28,7 @@ from glimmer_turbo_xt.manifests import (
 
 SHA_A = "a" * 64
 SHA_B = "B" * 64
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _model_file(filename: str = "model.gguf", sha256: str = SHA_A) -> dict[str, str]:
@@ -156,6 +157,32 @@ def test_load_versions_manifest_full(tmp_path: Path) -> None:
     assert manifest.releases.tag == "v1.0.0"
     assert manifest.releases.assets[0].archive == "tar.gz"
     assert manifest.releases.assets[0].filename == "tool-1.0.0.tar.gz"
+
+
+def test_repository_versions_manifest_pins_gsq_rco_iq3_xxs_and_preserves_int4() -> None:
+    manifest = load_versions_manifest(REPO_ROOT)
+
+    assert DEFAULT_MODEL_SET == "muse-glimmer-1.5-int4"
+    int4 = manifest.models[DEFAULT_MODEL_SET]
+    assert int4.repository == "meta-models/Muse-Glimmer-1.5-30B-GGUF"
+    assert int4.revision == "916bf4e6737f6e99751310a7d4c569f21da516aa"
+    assert int4.target.filename == "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"
+    assert int4.target.sha256 == "ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91"
+    assert int4.draft.filename == "dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"
+    assert int4.draft.sha256 == "f60ab6dee1087d830cea161e8b9aa0190fe4e1dd857a78caa892aa2664f461d2"
+    assert int4.mmproj is None
+
+    gsq = manifest.models["muse-glimmer-1.5-gsq-rco-iq3-xxs"]
+    assert gsq.repository == "ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF"
+    assert gsq.revision == "910b6e20c9764098ef08b708df2e2be98a3c8394"
+    assert set(gsq.files) == {"target", "draft", "mmproj"}
+    assert gsq.target.filename == "Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS.gguf"
+    assert gsq.target.sha256 == "744d7b43e7b256047920671588dc3e6ad6fb23b99f5cc68e512cfc856c620762"
+    assert gsq.draft.filename == "dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf"
+    assert gsq.draft.sha256 == "0293c28e24edb27727b0609e0bcf26a19dc1b9b3d19bdf5f34274e08a0be1745"
+    assert gsq.mmproj is not None
+    assert gsq.mmproj.filename == "mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf"
+    assert gsq.mmproj.sha256 == "8934867026bc5c3a34ae42a2fc56b122c30c4e3e8c6724c3ec5ab598371dc107"
 
 
 def test_load_versions_manifest_defaults_models_and_releases(tmp_path: Path) -> None:

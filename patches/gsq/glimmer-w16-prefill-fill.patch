@@ -1,0 +1,61 @@
+diff --git a/ggml/src/ggml-cuda/smallops-fattn.cuh b/ggml/src/ggml-cuda/smallops-fattn.cuh
+index ee83701..e010082 100644
+--- a/ggml/src/ggml-cuda/smallops-fattn.cuh
++++ b/ggml/src/ggml-cuda/smallops-fattn.cuh
+@@ -1158,16 +1158,17 @@ static __device__ __forceinline__ void so_attn_q8blk_w16_impl(
+             process(kb, tiles[0]);
+             kb = next_kb;
+         }
+     }
+ 
+     if (!active) {
+         return;
+     }
++    __syncwarp();
+     const float2 vm = s_vmax[warp][lane >> 2];
+     const int64_t i0 = ((int64_t) blockIdx.x*n_rows + row)*2*SO_HEADS + head*SO_HEADS + (lane >> 2);
+     {
+         const float sum = vsum0 + __shfl_xor_sync(0xFFFFFFFF, vsum0, 1);
+         const float all = sum   + __shfl_xor_sync(0xFFFFFFFF, sum,   2);
+         if ((lane & 3) == 0) {
+             meta[i0] = make_float2(vm.x, all);
+         }
+@@ -1764,16 +1765,38 @@ static int so_attn_chunks(const int n_rows, const int n_batches, const int attn_
+             // prefill: groups already fill the device, combine overhead of extra chunks costs more
+             static const int prefill_chunks = [] {
+                 const char * e = getenv("GLIMMER_SM86_PREFILL_CHUNKS");
+                 return e && e[0] ? atoi(e) : 0;
+             }();
+             if (prefill_chunks > 0) {
+                 return std::max(1, std::min(n_batches, prefill_chunks));
+             }
++            // GLIMMER_W16_PREFILL_FILL=1 (default off): W=16 uses 512-thread
++            // blocks (one resident block per SM), so the default single-chunk
++            // prefill schedule under-fills the device (64 blocks for 512 rows
++            // on an RTX 4090). Pick the smallest chunk count up to 8 that
++            // minimizes ceil(groups*chunks/nsm)/chunks so all SMs stay busy.
++            static const bool w16_prefill_fill = [] {
++                const char * e = getenv("GLIMMER_W16_PREFILL_FILL");
++                return e != nullptr && e[0] && atoi(e) != 0;
++            }();
++            if (w16_prefill_fill) {
++                const int max_chunks = std::min(n_batches, 8);
++                int best_chunks = 1;
++                int best_waves = (groups + nsm - 1)/nsm;
++                for (int c = 2; c <= max_chunks; ++c) {
++                    const int waves = (groups*c + nsm - 1)/nsm;
++                    if (waves*best_chunks < best_waves*c) {
++                        best_chunks = c;
++                        best_waves = waves;
++                    }
++                }
++                return std::max(1, std::min(n_batches, best_chunks));
++            }
+             return 1;
+         }
+         if (n_rows <= 128) {
+             const int min_chunks = use_device_nsm ? std::max(20, nsm/4) : 20;
+             return std::max(1, std::min(n_batches, std::max(min_chunks, blocks_1w/groups)));
+         }
+         return std::max(1, std::min(n_batches, (2*nsm + groups - 1)/groups));
+     }
