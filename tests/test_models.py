@@ -23,6 +23,7 @@ from glimmer_turbo_xt.manifests import (
     ModelFile,
     ModelSet,
     VersionsManifest,
+    load_versions_manifest,
 )
 from glimmer_turbo_xt.models import (
     ModelsOutcome,
@@ -38,6 +39,7 @@ MMPROJ_BYTES = b"mmproj-model"
 TARGET_SHA = hashlib.sha256(TARGET_BYTES).hexdigest()
 DRAFT_SHA = hashlib.sha256(DRAFT_BYTES).hexdigest()
 MMPROJ_SHA = hashlib.sha256(MMPROJ_BYTES).hexdigest()
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _sha(data: bytes) -> str:
@@ -1083,6 +1085,94 @@ def test_ensure_models_models_dir_default_set_and_previous_entries(tmp_path: Pat
 
     assert outcome is not None
     assert outcome.target == target.resolve()
+
+
+def test_repository_models_default_and_gsq_rco_mmproj_resolution(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    versions = load_versions_manifest(REPO_ROOT)
+    default = default_model_set(versions)
+    assert default.name == DEFAULT_MODEL_SET
+    assert default.target.filename == "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"
+
+    name = "muse-glimmer-1.5-gsq-rco-iq3-xxs"
+    gsq = versions.models[name]
+    assert gsq.mmproj is not None
+
+    calls: list[dict[str, object]] = []
+
+    def fake_download(
+        url: str,
+        destination: Path,
+        *,
+        expected_sha256: str,
+        description: str | None = None,
+    ) -> Path:
+        calls.append(
+            {
+                "url": url,
+                "destination": destination,
+                "expected_sha256": expected_sha256,
+                "description": description,
+            }
+        )
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(b"fake-model-download")
+        return destination
+
+    monkeypatch.setattr(models, "download_file", fake_download)
+    outcome = _call_ensure(
+        versions,
+        tmp_path / "work-with-mmproj",
+        model_name=name,
+        with_mmproj=True,
+    )
+
+    assert outcome is not None
+    assert outcome.target.name == gsq.target.filename
+    assert outcome.draft.name == gsq.draft.filename
+    assert outcome.mmproj is not None
+    assert outcome.mmproj.name == gsq.mmproj.filename
+    assert outcome.target_sha256 == gsq.target.sha256
+    assert outcome.draft_sha256 == gsq.draft.sha256
+    assert outcome.mmproj_sha256 == gsq.mmproj.sha256
+    assert outcome.state["model_set"] == name
+    assert outcome.state["with_mmproj"] is True
+    assert len(calls) == 3
+    assert {call["url"] for call in calls} == {
+        model_file_url(gsq, gsq.target.filename),
+        model_file_url(gsq, gsq.draft.filename),
+        model_file_url(gsq, gsq.mmproj.filename),
+    }
+    assert all(call["description"] for call in calls)
+
+    text_calls: list[dict[str, object]] = []
+
+    def fake_text_download(
+        url: str,
+        destination: Path,
+        *,
+        expected_sha256: str,
+        description: str | None = None,
+    ) -> Path:
+        text_calls.append({"url": url, "expected_sha256": expected_sha256})
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(b"fake-text-download")
+        return destination
+
+    monkeypatch.setattr(models, "download_file", fake_text_download)
+    text_only = _call_ensure(
+        versions,
+        tmp_path / "work-text-only",
+        model_name=name,
+    )
+
+    assert text_only is not None
+    assert text_only.mmproj is None
+    assert text_only.mmproj_sha256 is None
+    assert len(text_calls) == 2
+    assert all(gsq.mmproj.filename not in str(call["url"]) for call in text_calls)
 
 
 def test_ensure_models_with_mmproj_downloads_all_files(
